@@ -1,4 +1,4 @@
-<!-- auto-coding-skill:managed-agents:start version=5.2.0 -->
+<!-- auto-coding-skill:managed-agents:start version=5.3.0 -->
 # Working in this project
 
 Before writing files or operating an environment, use the applicable constraints
@@ -6,11 +6,13 @@ and entry points in `docs/PROJECT.md`. Read the relevant section, not the whole
 file; reuse current context. Put temporary output in the project-approved
 location (normally `.local/<task>/`), including output from other tools.
 
-Develop changes on a task-owned `codex/*` branch in an independent linked
+Develop changes on a task-owned `codex/<lowercase-kebab-topic>` branch in an independent linked
 worktree based on current `dev`. Reuse the same worktree for follow-ups; do not
 edit on shared `dev` or switch, stash, or clean another chat's workspace.
-Resolve conflicts in the task worktree, verify the combined change and integrate
-without force. For setup, integration and cleanup details see
+Use the approved clone-local author/email; write `type(scope): 中文摘要` and Chinese
+explanatory prose, retaining real project trailers. Resolve conflicts in the task
+worktree and integrate without force. Retire only this task's verified merged
+local/remote branches. For the exact rules and safe cleanup see
 [parallel development](.agents/skills/auto-coding-skill/references/parallel-development.md).
 Read-only work needs no branch.
 

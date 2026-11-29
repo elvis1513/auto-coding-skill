@@ -13,7 +13,8 @@ For a project fact, start at the relevant section of `docs/PROJECT.md` and
 follow its links. Shared endpoint and credential **lookup** guidance lives in
 `docs/ENVIRONMENT.md`; do not dump access records into tool or chat output.
 
-For worktree setup, conflicts or integration, see
+For branch names, repository identity, Chinese commits, integration or retiring
+the task's local and remote refs, see
 [parallel development](references/parallel-development.md). For a Skill upgrade,
 preview with `autocoding init --dry-run`. If managed content has diverged,
 review and migrate project facts before explicitly replacing it with a private

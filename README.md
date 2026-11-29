@@ -81,6 +81,22 @@ updates that clone's hooks and preserves its baseline, receipts and prior hook
 chain. New clones do not inherit local activation. Neither init/sync nor doctor
 installs a hook; no Jenkins, repository protection or publishing settings change.
 
+Guard v3 also pins the clone-local author/email to the approved origin, rejects
+malformed new `codex/<kebab-topic>` names, and checks actual new commits for
+`type(scope): 中文摘要` and Chinese body prose. Confirm ownership and set both
+clone-local identity fields before installing/upgrading; never use global
+identity as a fallback. Existing commits and in-flight branch names are not
+rewritten. A changed origin/identity needs explicit review, not an automatic
+repin. Existing project hooks continue to enforce project-specific ticket rules.
+
+`autocoding check-commit [REV]` checks an actual commit without installing hooks.
+`autocoding finish [--remote]` previews retirement of the current task only.
+Add `--apply FULL_TIP` after confirming no active user, handoff or open MR needs
+it. Local cleanup requires ancestry in local `dev`; remote mode also verifies
+live remote `dev` and uses a lease on the exact temporary ref. Neither command is
+an installer, a batch cleanup or a CI gate. See the
+[delivery rules](src/auto-coding-skill/references/parallel-development.md).
+
 `init`/`sync` preflight every requested project before refreshing any of them.
 Modified or unowned files in the managed skill tree, `AGENTS.md`, or
 `docs/ENVIRONMENT.md` block replacement; their contents are not printed.

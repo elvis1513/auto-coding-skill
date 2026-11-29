@@ -4,6 +4,7 @@
 Explicit opt-in per clone; never installed by CI. This is an accident guard,
 not a security boundary against an owner disabling or rewriting local hooks.
 """
+import argparse
 import hashlib
 import json
 import os
@@ -15,17 +16,21 @@ import subprocess
 import sys
 import tempfile
 
-VERSION = 2
+VERSION = 3
 STATE_FILE = "state.json"
 TASK_REF_PREFIX = "refs/heads/codex/"
 DEV_REF = "refs/heads/dev"
 REMOTE_DEV_REF = "refs/remotes/origin/dev"
 HOOKS_PATH_KEY = "core.hooksPath"
 HOOKS = {
-    "pre-commit", "pre-applypatch", "pre-rebase", "post-commit",
+    "pre-commit", "pre-applypatch", "pre-rebase", "prepare-commit-msg", "post-commit",
     "post-applypatch", "post-merge", "post-rewrite", "pre-push", "reference-transaction",
 }
 OID = re.compile(r"^[0-9a-f]{40}(?:[0-9a-f]{24})?$")
+TASK_SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+TITLE = re.compile(r"(?:feat|fix|docs|refactor|perf|test|build|ci|chore|style|revert)"
+                   r"(?:\([^()\s]+\))?!?: (?P<summary>[^\s].*)")
+HAN = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\U00020000-\U000323af]")
 
 
 class Rejected(Exception):
@@ -66,6 +71,156 @@ def atomic_json(path, data):
 
 def config():
     return json.loads((state_dir() / STATE_FILE).read_text())
+
+
+def origin_destination():
+    urls = value("remote", "get-url", "--push", "--all", "origin").splitlines()
+    if len(urls) != 1 or not urls[0]:
+        raise Rejected("A single approved origin push destination is required.")
+    return urls[0]
+
+
+def repository_binding():
+    # Never infer ownership from the last author, a login, or global Git config.
+    pair = []
+    for key in ("user.name", "user.email"):
+        values = value("config", "--local", "--get-all", key, check=False).splitlines()
+        if len(values) != 1 or not values[0]:
+            raise Rejected("Confirm this repository's identity and configure one clone-local " + key + ".")
+        pair.append(values[0])
+    if not re.fullmatch(r"[^@\s<>]+@[^@\s<>]+", pair[1]):
+        raise Rejected("Configure a valid clone-local author email.")
+    # The state needs neither an email nor a potentially credential-bearing URL.
+    digest = hashlib.sha256(json.dumps([*pair, origin_destination()]).encode()).hexdigest()
+    return pair, digest
+
+
+def approved_identity():
+    pair, binding = repository_binding()
+    if binding != config().get("identity_binding"):
+        raise Rejected("Clone identity or origin changed. Restore the approved repository settings; "
+                       "review ownership before explicitly re-enrolling a different identity.")
+    return pair
+
+
+def check_task_spelling(ref):
+    if not TASK_SLUG.fullmatch(ref[len(TASK_REF_PREFIX):]):
+        raise Rejected("Name a new task branch codex/<lowercase-kebab-topic>, e.g. codex/fix-upload-retry.")
+
+
+def published_or_certified(sha):
+    return certified(sha) or ancestor(sha, REMOTE_DEV_REF)
+
+
+def verified_source_author(sha, author, authored_at, message):
+    # Only retain third-party attribution from an identifiable original in the
+    # clone's accepted history. Never 'fix' imported authors with --reset-author.
+    directory = Path(value("rev-parse", "--absolute-git-dir"))
+    sources = []
+    markers = ["CHERRY_PICK_HEAD", "rebase-merge/stopped-sha", "rebase-merge/amend", "rebase-apply/original-commit"]
+    if (directory / "rebase-merge").is_dir() or (directory / "rebase-apply").is_dir():
+        markers.append("REBASE_HEAD")
+    for name in markers:
+        marker = directory / name
+        if marker.is_file():
+            sources.append(marker.read_text().strip())
+    trailer = re.search(r"^\(cherry picked from commit ([0-9a-f]+)\)$", message, re.M)
+    if trailer:
+        sources.append(trailer[1])
+    for source in sources:
+        if not OID.fullmatch(source) or source == sha:
+            continue
+        trusted = published_or_certified(source) or value(
+            "for-each-ref", "--count=1", "--format=%(refname)", "--contains", source,
+            "refs/remotes/origin/", check=False)
+        if trusted and value("show", "-s", "--no-show-signature", "--format=%an%x00%ae%x00%at",
+                             source).split("\0") == [*author, authored_at]:
+            return True
+    return False
+
+
+def machine_trailer(key, value):
+    if re.fullmatch(r".+ <[^<>\s]+@[^<>\s]+>|https?://\S+|I?[0-9a-f]{7,64}", value):
+        return True
+    if key.lower() in {"req", "sr", "fp", "ri", "fb", "refs", "fixes", "closes"}:
+        return all(re.fullmatch(r"(?=[\w./#-]*\d)[\w./#-]+", t) for t in re.split(r"[, ]+", value))
+    return False
+
+
+def check_message(message):
+    first, _, rest = message.partition("\n")
+    title = TITLE.fullmatch(first)
+    if not title or not HAN.search(title["summary"]):
+        raise Rejected("Use type(scope): 中文摘要 or type: 中文摘要, e.g. fix(upload): 修复分片重试。")
+    # Only actual trailing Git trailers are metadata. English prose before
+    # them is not exempt, and a Chinese trailer must not mask an English body.
+    trailers = subprocess.run(["git", "interpret-trailers", "--parse"], input=message,
+                              text=True, capture_output=True, check=True).stdout.splitlines()
+    lines = rest.rstrip().splitlines()
+    residual = []
+    for trailer in reversed(trailers):
+        if not lines or lines[-1].strip() != trailer.strip():
+            break
+        line = lines.pop()
+        key, _, val = trailer.partition(":")
+        # Ticket IDs, hashes, URLs and identity trailers are data. A free-form
+        # "Reason: English prose" or "BREAKING CHANGE: ..." is still prose.
+        if not machine_trailer(key, val.strip()):
+            residual.insert(0, line)
+    if residual:
+        lines.extend(["", *residual])
+    prose = []
+    fence = None
+    for line in lines:
+        stripped = line.strip()
+        if fence:
+            if stripped.startswith(fence):
+                fence = None
+        elif stripped.startswith(("\x60\x60\x60", "~~~")):
+            fence = stripped[:3]
+        elif re.fullmatch(r"\(cherry picked from commit [0-9a-f]+\)|This reverts commit [0-9a-f]+\.?|https?://\S+", stripped):
+            continue
+        else:
+            prose.append(line)
+    for paragraph in re.split(r"\n\s*\n", "\n".join(prose)):
+        if re.search(r"[^\W\d_]", paragraph) and not HAN.search(paragraph):
+            raise Rejected("Write each explanatory paragraph in Chinese; retain technical identifiers and genuine Git trailers.")
+
+
+def prepare_generated_message(args):
+    # Preserve normal Git merge/revert commands without changing a hand-written
+    # subject, project trailers or historical commit objects.
+    if len(args) < 2 or args[1] not in {"merge", "message"}:
+        return
+    path = Path(args[0])
+    original = path.read_bytes()
+    subject, sep, body = original.partition(b"\n")
+    merge = re.fullmatch(rb"Merge (?:branch|remote-tracking branch|commit|tag) '([^']+)'(?: into [^\r\n]+)?", subject)
+    if args[1] == "merge" and merge:
+        title = "chore(merge): 合并 " + merge[1].decode("utf-8", "replace")
+    elif subject.startswith(b'Revert "') and (match := re.search(rb"^This reverts commit ([0-9a-f]{40,64})\.", body, re.M)):
+        title = "revert: 撤销提交 " + match[1][:12].decode()
+    else:
+        return
+    path.write_bytes(title.encode() + sep + body)
+
+
+def check_commit_metadata(sha):
+    if published_or_certified(sha):
+        return  # No retroactive lint of accepted work, imports or v2 receipts.
+    inspect_commit(sha, approved_identity())
+
+
+def inspect_commit(sha, pair):
+    raw = git("show", "-s", "--no-show-signature", "--format=%an%x00%ae%x00%at%x00%cn%x00%ce%x00%B", sha).stdout
+    an, ae, authored_at, cn, ce, body = raw.split("\0", 5)
+    if [cn, ce] != pair:
+        raise Rejected("Committer does not match the approved repository identity.")
+    imported = [an, ae] != pair
+    if imported and not verified_source_author(sha, [an, ae], authored_at, body):
+        raise Rejected("Author does not match the approved repository identity or a verified original. "
+                       "Preserve genuine authorship; use a verified source rather than re-attributing it.")
+    check_message(body)
 
 
 def ancestor(old, new):
@@ -154,6 +309,7 @@ def safe_merge_commit(old, new):
             return False
     except Rejected:
         return False
+    check_commit_metadata(new)
     record(new, {"parents": parents}, "integration")
     return True
 
@@ -175,7 +331,7 @@ def commit_check():
     require_task()
 
 
-def prunes_only_loose_dev(old):
+def prunes_only_loose(old, ref):
     """In the files backend a real packed deletion must lock packed-refs.
 
     At 'prepared', pack-refs has already committed the identical packed value
@@ -184,13 +340,13 @@ def prunes_only_loose_dev(old):
     if not OID.fullmatch(old) or set(old) == {"0"}:
         return False
     root = common_dir()
-    loose = root / DEV_REF
+    loose = root / ref
     if (root / "packed-refs.lock").exists() or not Path(str(loose) + ".lock").is_file():
         return False
     try:
         if loose.is_symlink() or loose.read_bytes().strip() != old.encode():
             return False
-        entry = (old + " " + DEV_REF).encode()
+        entry = (old + " " + ref).encode()
         with (root / "packed-refs").open("rb") as refs:
             return any(line.rstrip(b"\n") == entry for line in refs)
     except OSError:
@@ -198,7 +354,7 @@ def prunes_only_loose_dev(old):
 
 
 def check_dev_reference(old, new, ref):
-    if set(new) == {"0"} and prunes_only_loose_dev(old):
+    if set(new) == {"0"} and prunes_only_loose(old, ref):
         return
     current = value("rev-parse", "--verify", ref, check=False)
     before = current if set(old) == {"0"} else old
@@ -220,23 +376,47 @@ def reference_check(data):
     task = task_context()
     for line in data.splitlines():
         old, new, ref = line.split()
+        if ref == "HEAD" and task and set(new) != {"0"} and old != new and OID.fullmatch(new):
+            check_commit_metadata(new)
         if not ref.startswith("refs/heads/") or (old == new and set(new) != {"0"}):
             continue
         if ref == DEV_REF:
             check_dev_reference(old, new, ref)
+        elif ref.startswith(TASK_REF_PREFIX) and set(new) == {"0"}:
+            if prunes_only_loose(old, ref):
+                continue
+            tip = value("rev-parse", "--verify", ref, check=False)
+            if tip and (any(w.get("branch") == ref for w in worktrees()) or not ancestor(tip, DEV_REF)):
+                raise Rejected("Task branch still checked out or not integrated into local dev; keep it.")
+        elif ref.startswith(TASK_REF_PREFIX) and set(old) == {"0"} and not value("rev-parse", "--verify", ref, check=False):
+            check_task_spelling(ref)  # Existing task names can finish without being renamed.
         elif set(old) != {"0"} and set(new) != {"0"} and (not task or task["branch"] != ref):
             raise Rejected("Branch updates require that branch's independent codex worktree.")
+        elif task and task["branch"] == ref and set(new) != {"0"}:
+            check_commit_metadata(new)
 
 
-def push_check(data, remote_name):
+def push_check(data, remote_name, url):
     for line in data.splitlines():
         _, tip, target, remote = line.split()
         if target != DEV_REF and not target.startswith(TASK_REF_PREFIX):
             continue
+        approved_identity()
+        if remote_name != "origin" or url != origin_destination():
+            raise Rejected("Protected delivery requires the approved origin destination.")
         if set(tip) == {"0"}:
             if target == DEV_REF:
                 raise Rejected("Deleting remote dev is blocked.")
+            task = require_task()
+            if target != task["branch"] or remote != value("rev-parse", "HEAD"):
+                raise Rejected("Delete only this worktree's own remote task branch at its verified tip.")
+            ready_worktree(task)
+            remote_cleanup_state(target, remote)
             continue
+        if target.startswith(TASK_REF_PREFIX) and set(remote) == {"0"}:
+            check_task_spelling(target)
+        if target.startswith(TASK_REF_PREFIX) and require_task()["branch"] != target:
+            raise Rejected("Publish only this worktree's own task branch.")
         if set(remote) != {"0"} and not ancestor(remote, tip):
             raise Rejected("Fetch and reconcile the latest remote branch in the task "
                            "worktree before pushing; non-fast-forward updates are blocked.")
@@ -262,6 +442,7 @@ def record_rewritten_commits(data):
         old, new = line.split()[:2]
         if not certified(old) and not ancestor(old, config()["baseline"]):
             raise Rejected("Rewritten commit lacks isolated-worktree provenance.")
+        check_commit_metadata(new)
         record(new, task, "rewrite")
 
 
@@ -269,6 +450,8 @@ def dispatch(name, args):
     data = sys.stdin.read() if name in {"pre-push", "post-rewrite", "reference-transaction"} else ""
     if name in {"pre-commit", "pre-applypatch"}:
         commit_check()
+    elif name == "prepare-commit-msg":
+        prepare_generated_message(args)
     elif name == "pre-rebase":
         task = require_task()
         if len(args) > 1 and args[1] not in {task["branch"], task["branch"].removeprefix("refs/heads/")}:
@@ -276,9 +459,11 @@ def dispatch(name, args):
     elif name == "reference-transaction" and args == ["prepared"]:
         reference_check(data)
     elif name == "pre-push":
-        push_check(data, args[0] if args else None)
+        push_check(data, *args)
     elif name in {"post-commit", "post-applypatch", "post-merge"} and task_context():
-        record(value("rev-parse", "HEAD"), require_task())
+        sha = value("rev-parse", "HEAD")
+        check_commit_metadata(sha)
+        record(sha, require_task())
     elif name == "post-rewrite":
         record_rewritten_commits(data)
     return previous_hook(name, args, data)
@@ -287,6 +472,102 @@ def dispatch(name, args):
 def worktree_fields(entry):
     pairs = (line.split(" ", 1) for line in entry.splitlines() if " " in line)
     return dict(pairs)
+
+
+def worktrees():
+    # -z preserves literal paths, including whitespace and non-ASCII characters.
+    entries = git("worktree", "list", "--porcelain", "-z").stdout.split("\0\0")
+    return [{k: v for k, _, v in (field.partition(" ") for field in entry.split("\0"))}
+            for entry in entries if entry]
+
+
+def ready_worktree(task):
+    rows = worktrees()
+    owners = [w for w in rows if w.get("branch") == task["branch"]]
+    if (len(owners) != 1 or Path(owners[0]["worktree"]).resolve() != Path(task["worktree"]).resolve()
+            or "locked" in owners[0] or "prunable" in owners[0] or "bare" in rows[0]):
+        raise Rejected("Worktree is locked, shared, missing or not a uniquely attached task checkout.")
+    directory = Path(task["git_dir"])
+    if any((directory / name).exists() for name in (
+            "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-apply", "rebase-merge", "sequencer", "BISECT_START")):
+        raise Rejected("An unfinished Git operation still uses the task worktree.")
+    if git("--no-optional-locks", "status", "--porcelain=v1", "-z", "--untracked-files=normal",
+           "--ignored=matching", "--ignore-submodules=none").stdout:
+        raise Rejected("Preserve tracked, untracked and ignored files/artifacts before retiring the worktree.")
+    return rows[0]["worktree"]
+
+
+def remote_cleanup_state(ref, tip):
+    # Query the push endpoint, not a potentially stale (or differently routed) tracking ref.
+    lines = value("ls-remote", "--refs", "--", origin_destination(), DEV_REF, ref).splitlines()
+    refs = {name: sha for sha, name in (line.split("\t") for line in lines)}
+    if ref in refs and refs[ref] != tip:
+        raise Rejected("Remote task tip differs; another contributor may own it. Nothing will be deleted.")
+    if not refs.get(DEV_REF) or not ancestor(tip, refs[DEV_REF]):
+        raise Rejected("Cannot prove the exact task tip is in live remote dev. Fetch/review, then retry.")
+    return "merged" if ref in refs else "absent"
+
+
+def retire_local(task, primary, ref, tip):
+    if require_task()["branch"] != ref or value("rev-parse", "HEAD") != tip or ready_worktree(task) != primary:
+        raise Rejected("Task changed before worktree removal.")
+    if not ancestor(tip, DEV_REF):
+        raise Rejected("Local dev changed; keeping the task worktree.")
+    os.chdir(primary)
+    git("worktree", "remove", "--", task["worktree"])
+    if any(w.get("branch") == ref for w in worktrees()) or not ancestor(tip, DEV_REF):
+        raise Rejected("Worktree was removed; keeping the local ref because ownership or dev changed.")
+    if git("update-ref", "-d", ref, tip, check=False).returncode:
+        raise Rejected("Worktree was removed; exact local ref deletion refused. Inspect its new value.")
+    if git("show-ref", "--verify", "--quiet", ref, check=False).returncode != 1:
+        raise Rejected("Local branch absence not confirmed. Inspect the exact ref; do not retry broadly.")
+
+
+def finish(argv):
+    parser = argparse.ArgumentParser(prog="autocoding finish", description="Preview retirement of the current task worktree.")
+    parser.add_argument("--remote", action="store_true", help="also verify and, only on apply, retire the exact origin task ref")
+    parser.add_argument("--apply", metavar="FULL_TIP", help="confirm exclusive ownership, no pending MR/handoff and the previewed tip")
+    args = parser.parse_args(argv)
+    task = require_task()
+    ref = task["branch"]
+    tip = value("rev-parse", "--verify", ref)
+    if args.apply is not None and (not OID.fullmatch(args.apply) or args.apply != tip):
+        raise Rejected("Expected the exact full task tip from the preview; the task may have advanced.")
+    primary = ready_worktree(task)
+    if not ancestor(tip, DEV_REF):
+        raise Rejected("Task tip is not in local dev. Keep this worktree and branch; do not force a cleanup.")
+    remote = "not-checked"
+    if args.remote:
+        if value("config", "--bool", "--get", "remote.origin.mirror", check=False) == "true":
+            raise Rejected("Do not retire a task ref through a mirror remote.")
+        if (state_dir() / STATE_FILE).is_file() and config().get("identity_binding"):
+            approved_identity()
+        else:
+            repository_binding()  # Never rely on a global identity, even without installed hooks.
+            if value("remote", "get-url", "--all", "origin").splitlines() != [origin_destination()]:
+                raise Rejected("Unpinned origin fetch and push destinations differ. Keep the remote branch for review.")
+        remote = remote_cleanup_state(ref, tip)
+    plan = {"worktree": task["worktree"], "branch": ref, "tip": tip, "local_dev_contains_tip": True,
+            "remote": remote, "applied": False}
+    if args.apply is None:
+        print(json.dumps(plan))
+        return
+    if remote == "merged":
+        # This lease is ONLY a compare-and-delete for a temporary name, never a forced update.
+        try:
+            git("push", "--no-follow-tags", "--force-with-lease=" + ref + ":" + tip, "origin", ":" + ref)
+            if remote_cleanup_state(ref, tip) != "absent":
+                raise Rejected("Remote ref still exists.")
+        except Rejected as error:
+            raise Rejected("Remote deletion not confirmed. Local worktree and ref kept; inspect the exact remote ref.") from error
+        plan["remote"] = "deleted"
+    # No checkout, stash, recursive deletion, force or branch scan. Repeat local
+    # evidence before each mutation; Git refuses removal of a dirty/locked tree.
+    try:
+        retire_local(task, primary, ref, tip)
+    except (Rejected, OSError) as error:
+        raise Rejected("Remote: " + plan["remote"] + "; local cleanup incomplete: " + str(error)) from error
+    print(json.dumps({**plan, "applied": True}))
 
 
 def check_worktree_overrides():
@@ -374,12 +655,16 @@ def install():
     prior = config() if (root / STATE_FILE).is_file() else None
     if prior and effective != prior["hooks_path"]:
         raise Rejected("hooksPath changed since installation; preserve it and review before updating.")
+    _, binding = repository_binding()
+    if prior and prior.get("identity_binding", binding) != binding:
+        raise Rejected("Refusing to repin a changed identity or origin during install.")
     if prior:
         state = prior
     else:
         state = {"version": VERSION, "baseline": value("rev-parse", REMOTE_DEV_REF),
                  "previous_local": local.stdout.strip() if local.returncode == 0 else None,
                  "previous_hooks": effective or str(common / "hooks")}
+    state["identity_binding"] = binding
     hooks = install_hooks(root, state)
     if not prior:
         record_existing_tasks(common, state["baseline"])
@@ -403,11 +688,15 @@ def status():
         and os.access(Path(actual) / h, os.X_OK)
         and (Path(actual) / h).read_bytes() == hook_script(pinned, h)
         for h in HOOKS | set(state.get("hook_names", [])))
+    try:
+        identity_ok = repository_binding()[1] == state.get("identity_binding")
+    except Rejected:
+        identity_ok = False
     ok = (actual == state["hooks_path"] and version_ok and source_ok and runtime_ok
-          and hooks_ok and interpreter != "unknown-or-missing")
+          and hooks_ok and identity_ok and interpreter != "unknown-or-missing")
     print(json.dumps({"ok": ok, "version": state["version"], "hooks_path": actual,
                       "expected_version": VERSION, "source_matches": source_ok,
-                      "runtime_matches": runtime_ok, "hooks_match": hooks_ok,
+                      "runtime_matches": runtime_ok, "hooks_match": hooks_ok, "identity_matches": identity_ok,
                       "interpreter": interpreter,
                       "chained_hooks": state["previous_hooks"]}))
     return 0 if ok else 1
@@ -439,8 +728,18 @@ def main():
             uninstall()
         elif command == "check":
             commit_check()
+        elif command == "finish":
+            finish(sys.argv[2:])
+        elif command == "check-commit":
+            if len(sys.argv) > 3:
+                raise Rejected("Use check-commit [REV] on one actual task commit.")
+            rev = sys.argv[2] if len(sys.argv) == 3 else "HEAD"
+            sha = value("rev-parse", "--verify", "--end-of-options", rev + "^{commit}")
+            pinned = (state_dir() / STATE_FILE).is_file() and config().get("identity_binding")
+            inspect_commit(sha, approved_identity() if pinned else repository_binding()[0])
+            print(json.dumps({"ok": True, "commit": sha, "identity": "pinned" if pinned else "clone-local"}))
         else:
-            raise Rejected("Use install, status, check or uninstall")
+            raise Rejected("Use install, status, check, finish or uninstall")
         return 0
     except (Rejected, OSError, ValueError, KeyError) as error:
         print("[codex-workflow-guard] " + str(error), file=sys.stderr)

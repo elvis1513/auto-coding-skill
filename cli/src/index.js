@@ -1,11 +1,20 @@
 #!/usr/bin/env node
 import crypto from "node:crypto";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { diagnostics } from "./diagnostics.js";
 
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+// Use the packaged helper even in projects without installed hooks. No project
+// script or shell is executed. No batch/path selection for branch retirement.
+if (["finish", "check-commit"].includes(process.argv[2])) {
+  const result = spawnSync("python3", ["-I", "-B", path.join(packageRoot, "src/git-workflow/guard.py"),
+    ...process.argv.slice(2)], { stdio: "inherit" });
+  if (result.error) console.error("[autocoding] Git policy commands require Python 3.9+");
+  process.exit(result.status ?? 1);
+}
 const assetsRoot = path.join(packageRoot, "cli", "assets");
 const assetSkill = path.join(assetsRoot, "skill");
 const assetAgents = path.join(assetSkill, "data", "templates", "bridges", "AGENTS.md");
@@ -422,6 +431,8 @@ function help() {
   autocoding status [--projects PATH[,PATH...]] [--json]
   autocoding doctor [--projects PATH[,PATH...]] [--json]
   autocoding guard-sync [--dest PATH] [--dry-run] [--json]
+  autocoding check-commit [REV]                     (read-only; defaults to HEAD)
+  autocoding finish [--remote] [--apply FULL_TIP]   (current task worktree only; default: preview)
 
 Changed or unowned managed files block replacement. Migrate project facts first,
 then use --replace-managed --backup-dir <private-external-directory> if intended.

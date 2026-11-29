@@ -3,6 +3,7 @@ import json
 import importlib.util
 import os
 from pathlib import Path
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -83,7 +84,7 @@ class GuardTest(unittest.TestCase):
     def commit(self, cwd, name, *options, ok=True):
         (cwd / (name + ".txt")).write_text(name + "\n")
         self.run_git(cwd, "add", "--", name + ".txt")
-        return self.run_git(cwd, "commit", *options, "-m", name, ok=ok)
+        return self.run_git(cwd, "commit", *options, "-m", "test: 验证 " + name, ok=ok)
 
     def test_dev_commit_blocked_and_index_preserved(self):
         self.install()
@@ -132,7 +133,7 @@ class GuardTest(unittest.TestCase):
         self.install()
         path = self.task()
         self.commit(path, "allowed")
-        self.run_git(self.main, "merge", "--no-ff", "codex/task", "-m", "integrate task")
+        self.run_git(self.main, "merge", "--no-ff", "codex/task", "-m", "chore(merge): 合并已验证的任务")
         self.run_git(self.main, "push", "origin", "dev")
 
     def test_extra_content_in_dev_merge_is_blocked(self):
@@ -268,7 +269,7 @@ class GuardTest(unittest.TestCase):
         self.run_git(self.root, "init", "--bare", str(other))
         self.run_git(self.main, "remote", "add", "other", str(other))
         rejected = self.run_git(path, "push", "other", "HEAD:refs/heads/codex/task", ok=False)
-        self.assertIn("Unverified commit origin", rejected.stderr)
+        self.assertIn("approved origin", rejected.stderr)
 
     def test_new_task_push_still_rejects_unverified_new_commits(self):
         self.install()
@@ -277,7 +278,7 @@ class GuardTest(unittest.TestCase):
         tree = self.run_git(path, "write-tree").stdout.strip()
         parent = self.run_git(path, "rev-parse", "HEAD").stdout.strip()
         unverified = self.run_git(path, "commit-tree", tree, "-p", parent,
-                                  "-m", "uncertified fixture").stdout.strip()
+                                  "-m", "test: 未认证的提交对象").stdout.strip()
         self.run_git(path, "update-ref", "refs/heads/codex/task", unverified)
         result = self.run_git(path, "push", "origin", "HEAD:refs/heads/codex/task", ok=False)
         self.assertIn("Unverified commit origin", result.stderr)
@@ -314,6 +315,206 @@ class GuardTest(unittest.TestCase):
         self.run_git(clone, "config", "--get", "core.hooksPath", ok=False)
         self.assertFalse((clone / ".git/codex-workflow-guard").exists())
 
+    def finish(self, task, *args, ok=True):
+        return self.run_cmd(task, sys.executable, str(GUARD), "finish", *args, ok=ok)
+
+    def test_naming_checked_for_new_refs_not_legacy_or_pack_maintenance(self):
+        legacy = self.task("OLD_name")
+        self.install()
+        self.commit(legacy, "follow-up")
+        self.run_git(self.main, "pack-refs", "--all")
+        self.run_git(legacy, "push", "origin", "HEAD:dev")
+        self.run_git(self.main, "merge", "--ff-only", "origin/dev")
+        self.run_git(self.main, "worktree", "remove", str(legacy))
+        self.run_git(self.main, "branch", "-d", "codex/OLD_name")
+        for slug in ("UPPER", "repeated--word", "extra/path", "under_score", "-leading", "OLD_name"):
+            with self.subTest(slug=slug):
+                self.assertIn("kebab", self.run_git(self.main, "branch", "codex/" + slug, ok=False).stderr)
+        task = self.task("ri-2026-421-upload-retry")
+        self.commit(task, "valid")
+        self.run_git(task, "push", "origin", "HEAD:refs/heads/codex/Other", ok=False)
+
+    def test_exact_author_committer_and_origin_pin_not_global_or_override(self):
+        # A working global default must not count as repository ownership.
+        glob = self.root / "global-config"
+        self.env["GIT_CONFIG_GLOBAL"] = str(glob)
+        self.run_git(self.main, "config", "--global", "user.email", "different@example.invalid")
+        self.run_git(self.main, "config", "--unset", "user.email")
+        result = self.run_cmd(self.main, sys.executable, str(GUARD), "install", ok=False)
+        self.assertIn("clone-local user.email", result.stderr)
+        self.assertFalse((self.main / ".git/codex-workflow-guard/state.json").exists())
+        self.run_git(self.main, "config", "--local", "user.email", "guard-fixture@example.invalid")
+        self.install()
+        task = self.task()
+        for opt in (["--author=Other <other@example.invalid>"], ["--no-verify", "--author=Other <other@example.invalid>"]):
+            self.assertIn("Author", self.run_git(task, "commit", "--allow-empty", *opt, "-m", "fix: 修复重试", ok=False).stderr)
+        for key, bad in (("GIT_COMMITTER_NAME", "Wrong Actor"), ("GIT_COMMITTER_EMAIL", "wrong@example.invalid")):
+            with patch.dict(self.env, {key: bad}):
+                self.assertIn("Committer", self.run_git(task, "commit", "--allow-empty", "--no-verify", "-m", "fix: 修复重试", ok=False).stderr)
+        self.run_git(self.main, "config", "--local", "user.name", "Wrong Actor")
+        self.run_cmd(self.main, sys.executable, str(GUARD), "install", ok=False)
+        status = self.run_cmd(self.main, sys.executable, str(GUARD), "status", ok=False)
+        self.assertFalse(json.loads(status.stdout)["identity_matches"])
+        self.run_git(self.main, "config", "--local", "user.name", "Guard Fixture")
+        self.commit(task, "right")
+        self.run_git(self.main, "remote", "set-url", "--push", "origin", str(self.root / "other.git"))
+        self.assertIn("origin changed", self.run_git(task, "commit", "--allow-empty", "-m", "docs: 补充说明", ok=False).stderr)
+
+    def test_chinese_title_body_and_real_trailers_in_hooks_and_unhooked_cli(self):
+        task = self.task()
+        node_cli = GUARD.parents[2] / "cli/src/index.js"
+        self.run_git(task, "commit", "--allow-empty", "-m", "fix: English only")
+        if node_cli.is_file():  # Consumer repos only carry the standalone Guard pair.
+            self.run_cmd(task, "node", str(node_cli), "check-commit", ok=False)
+        self.install()
+        for msg in ("fix: retry", "fix(上传): retry", "Update settings", "修复重试",
+                    "fix: 修复重试\n\nEnglish only.\n\nReq: SR-123", "oops: 修复重试",
+                    "fix: 修复重试\n\n中文说明。\n\nThis paragraph is in English.",
+                    "fix: 修复重试\n\nReason: only English here"):
+            with self.subTest(msg=msg):
+                self.run_git(task, "commit", "--allow-empty", "--no-verify", "-m", msg, ok=False)
+        msg = ("fix(upload)!: 修复 S3 分片幂等性\n\n保留 ETag，避免 retry 后覆盖对象。\n\n"
+               "~~~sql\nSELECT id FROM chunks;\n~~~\n\nReq: SR-123\nFP: FP-456")
+        self.run_git(task, "commit", "--allow-empty", "-m", msg)
+        check = self.run_cmd(task, sys.executable, str(GUARD), "check-commit")
+        self.assertEqual(json.loads(check.stdout)["identity"], "pinned")
+        self.assertEqual(self.run_git(task, "log", "-1", "--format=%B").stdout.strip(), msg)
+        if node_cli.is_file():
+            self.run_cmd(task, "node", str(node_cli), "check-commit", "HEAD")
+            self.run_cmd(task, "node", str(node_cli), "finish", "--apply", ok=False)
+
+    def test_git_generated_merge_and_revert_use_chinese(self):
+        self.install()
+        a, b = self.task("alpha"), self.task("beta")
+        self.commit(a, "a")
+        self.commit(b, "b")
+        self.run_git(a, "merge", "--no-edit", "codex/beta")
+        self.assertIn("合并", self.run_git(a, "log", "-1", "--format=%s").stdout)
+        self.run_git(a, "revert", "--no-edit", "codex/beta")
+        self.assertIn("撤销", self.run_git(a, "log", "-1", "--format=%s").stdout)
+
+    def test_verified_cherry_pick_preserves_real_foreign_author(self):
+        clone = self.root / "contributor"
+        self.run_git(self.root, "clone", "--branch", "dev", str(self.remote), str(clone))
+        self.run_git(clone, "config", "user.name", "Contributor")
+        self.run_git(clone, "config", "user.email", "contributor@example.invalid")
+        self.commit(clone, "upstream")
+        self.run_git(clone, "push", "origin", "HEAD:refs/heads/contribution")
+        self.run_git(self.main, "fetch", "origin")
+        self.install()
+        task = self.task()
+        self.commit(task, "local")
+        self.run_git(task, "cherry-pick", "-x", "origin/contribution")
+        self.assertEqual(self.run_git(task, "log", "-1", "--format=%an/%cn").stdout.strip(), "Contributor/Guard Fixture")
+        self.run_cmd(task, sys.executable, str(GUARD), "check-commit")
+
+    def test_finish_previews_then_retires_only_exact_merged_local_and_remote_ref(self):
+        self.install()
+        task, other = self.task(), self.task("other")
+        self.commit(task, "done")
+        tip = self.run_git(task, "rev-parse", "HEAD").stdout.strip()
+        self.run_git(task, "push", "origin", "HEAD:refs/heads/codex/task")
+        self.run_git(task, "push", "origin", "HEAD:dev")
+        self.finish(task, "--remote", ok=False)  # Local dev is still behind.
+        self.run_git(self.main, "merge", "--ff-only", "origin/dev")
+        plan = json.loads(self.finish(task, "--remote").stdout)
+        self.assertEqual((plan["tip"], plan["remote"], plan["applied"]), (tip, "merged", False))
+        self.finish(task, "--apply", self.base, ok=False)
+        self.run_git(other, "push", "origin", ":refs/heads/codex/task", ok=False)
+        self.assertTrue(task.exists())
+        report = json.loads(self.finish(task, "--apply", tip, "--remote").stdout)
+        self.assertEqual(report["remote"], "deleted")
+        self.assertFalse(task.exists())
+        self.assertTrue(other.exists())
+        self.run_git(self.main, "show-ref", "--verify", "refs/heads/codex/task", ok=False)
+        self.assertEqual(self.run_git(self.main, "ls-remote", "--refs", "origin", "refs/heads/codex/task").stdout, "")
+        self.assertEqual(self.run_git(self.main, "rev-parse", "dev").stdout.strip(), tip)
+
+    def test_finish_blocks_unmerged_dirty_locked_unreachable_and_moved_remote(self):
+        self.install()
+        task = self.task()
+        self.commit(task, "pending")
+        tip = self.run_git(task, "rev-parse", "HEAD").stdout.strip()
+        self.run_git(task, "push", "origin", "HEAD:refs/heads/codex/task")
+        self.finish(task, "--apply", tip, ok=False)
+        self.run_git(task, "push", "origin", ":refs/heads/codex/task", ok=False)
+        self.run_git(self.main, "merge", "--ff-only", "codex/task")
+        self.run_git(self.main, "push", "origin", "dev")
+        (task / "notes").write_text("keep")
+        self.finish(task, "--apply", tip, ok=False)
+        self.run_git(task, "add", "notes")
+        self.finish(task, "--apply", tip, ok=False)
+        self.run_git(task, "restore", "--staged", "notes")
+        (task / "notes").unlink()
+        (self.main / ".git/info/exclude").write_text("artifact/\n")
+        (task / "artifact").mkdir()
+        (task / "artifact/report").write_text("preserve evidence")
+        self.finish(task, "--remote", "--apply", tip, ok=False)
+        self.assertTrue((task / "artifact/report").exists())
+        (task / "artifact").rename(self.root / "preserved")
+        self.run_git(self.main, "worktree", "lock", str(task))
+        self.finish(task, "--remote", "--apply", tip, ok=False)
+        self.run_git(self.main, "worktree", "unlock", str(task))
+        # A second actor moves the remote after preview: even a merged, older
+        # tip is not the verified task ref and must not be removed.
+        self.finish(task, "--remote")
+        self.run_git(self.remote, "update-ref", "refs/heads/codex/task", self.base, tip)
+        self.finish(task, "--remote", "--apply", tip, ok=False)
+        self.run_git(task, "push", "origin", ":refs/heads/codex/task", ok=False)
+        self.assertEqual(self.run_git(self.remote, "rev-parse", "codex/task").stdout.strip(), self.base)
+        hidden = self.root / "temporarily-offline.git"
+        self.remote.rename(hidden)
+        self.finish(task, "--remote", "--apply", tip, ok=False)
+        self.assertTrue(task.exists())
+        self.assertEqual(self.run_git(self.main, "rev-parse", "codex/task").stdout.strip(), tip)
+
+    def test_finish_local_only_does_not_contact_remote_or_require_hooks(self):
+        task = self.task()
+        self.commit(task, "only-local")
+        tip = self.run_git(task, "rev-parse", "HEAD").stdout.strip()
+        self.run_git(self.main, "merge", "--ff-only", "codex/task")
+        self.finish(task, "--remote", ok=False)
+        self.run_git(task, "push", "origin", "HEAD:dev")
+        self.assertEqual(json.loads(self.finish(task, "--remote").stdout)["remote"], "absent")
+        self.remote.rename(self.root / "offline.git")
+        report = json.loads(self.finish(task, "--apply", tip).stdout)
+        self.assertEqual(report["remote"], "not-checked")
+        self.assertFalse(task.exists())
+
+    def test_remote_races_after_preview_and_negotiation_keep_other_actors_new_tip(self):
+        self.install()
+        task = self.task()
+        self.commit(task, "owned")
+        tip = self.run_git(task, "rev-parse", "HEAD").stdout.strip()
+        self.run_git(task, "push", "origin", "HEAD:refs/heads/codex/task", "HEAD:dev")
+        other = self.task("other")
+        self.commit(other, "next")
+        theirs = self.run_git(other, "rev-parse", "HEAD").stdout.strip()
+        self.run_git(other, "push", "origin", "HEAD:dev")
+        self.run_git(self.main, "merge", "--ff-only", "origin/dev")
+        self.finish(task, "--remote")
+        # The original chained hook runs after the Guard's check, immediately
+        # before transfer; simulate a second client updating the bare fixture.
+        hook = self.main / ".git/hooks/pre-push"
+        hook.write_text("#!/bin/sh\nread lref loid rref roid\n"
+                        'test "$rref" = refs/heads/codex/task || exit 1\n'
+                        "git --git-dir=" + shlex.quote(str(self.remote)) +
+                        ' update-ref "$rref" ' + theirs + ' "$roid"\n')
+        hook.chmod(0o755)
+        result = self.finish(task, "--remote", "--apply", tip, ok=False)
+        self.assertIn("Local worktree and ref kept", result.stderr)
+        self.assertEqual(self.run_git(self.remote, "rev-parse", "codex/task").stdout.strip(), theirs)
+        self.assertTrue(task.exists() and other.exists())
+        self.assertEqual(self.run_git(self.main, "rev-parse", "codex/task").stdout.strip(), tip)
+
+    def test_raw_local_delete_refuses_active_or_unmerged_task(self):
+        self.install()
+        task = self.task()
+        self.commit(task, "unmerged")
+        self.run_git(self.main, "update-ref", "-d", "refs/heads/codex/task", ok=False)
+        self.run_git(self.main, "worktree", "remove", str(task))
+        self.run_git(self.main, "branch", "-D", "codex/task", ok=False)
+
     def test_upgrade_preserves_receipts_prior_hooks_and_dirty_task(self):
         self.install()
         task = self.task()
@@ -326,7 +527,7 @@ class GuardTest(unittest.TestCase):
         statefile.write_text(json.dumps({**old, "version": 1}))
         self.install()
         state = json.loads(statefile.read_text())
-        self.assertEqual(state["version"], 2)
+        self.assertEqual(state["version"], 3)
         for key in ("baseline", "previous_hooks", "previous_local"):
             self.assertEqual(old[key], state[key])
         self.assertEqual(receipts, {p.name: p.read_bytes() for p in (root / "commits").iterdir()})

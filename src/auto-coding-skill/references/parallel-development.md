@@ -2,8 +2,13 @@
 
 ## Choose the task workspace
 
-Check the current branch and `git worktree list`. Reuse the worktree that
-belongs to this task if it is linked and on its own `codex/<task>` branch. If
+Check the current branch and `git worktree list`. Name a new task branch
+`codex/<topic>`: lowercase ASCII letters/digits, with single hyphens between
+words, e.g. `codex/fix-upload-retry` or `codex/ri-2026-421-upload-retry` for a
+real ticket. A ticket/date/type prefix is not mandatory. Check the exact name
+in local heads, worktrees and the intended remote; on collision pick a distinct
+slug, never take over the ref. Existing conversations may finish on their
+original names. Reuse the linked worktree owned by this task for follow-ups. If
 the host supplied a new **task-owned, clean, detached** linked worktree, confirm
 its base and attach a unique task branch there; no second worktree is needed.
 If starting in the primary checkout, create a separate linked worktree from
@@ -12,7 +17,29 @@ say which revision was used. Never repurpose a dirty or unowned workspace.
 Run edits and tests in the selected worktree. Devices, databases, ports and
 deployments are still shared; worktree isolation does not grant access to them.
 
-## Integrate and finish
+## Attribute and describe the change
+
+Determine the owning profile from project context or the owner before committing.
+Verify the approved origin and both `git config --local --get user.name` and
+`user.email`. If unclear or wrong, stop before commit/push. Never infer identity
+from global settings, a machine login, the last author or a similar project.
+Configure only the confirmed clone. Do not put personal/company addresses in
+this public skill or change global settings. For new work, actual author **and**
+committer must match. Preserve others' authors and existing history; for an
+authorized cherry-pick use its verified source (`-x`), never `--reset-author`.
+
+Write `type(scope): 中文摘要`; scope is optional. Types: `feat fix docs refactor
+perf test build ci chore style revert`; `!` before the colon can mark a breaking
+change. E.g. `fix(upload): 修复分片重试导致的重复写入`. Describe the actual change
+in Chinese, including explanatory body paragraphs when needed. Keep identifiers,
+fenced code and machine trailers in their original spelling. Native merge/revert
+commits need Chinese titles too. In ticketed projects, retain genuine required
+trailers (e.g. `Req:`/`FP:`, or `Req:`/`SR:`/`FP:` as the project specifies)
+after a blank line. Never invent a ticket to pass validation. Check each actual
+outgoing task commit; `autocoding check-commit <sha>` works without installing
+hooks. It checks language/identity/structure, not whether a ticket really exists.
+
+## Integrate
 
 Reconcile current `dev` in the task branch. Resolve textual and behavioral
 conflicts there, preserve both changes and recheck the affected behavior.
@@ -26,13 +53,31 @@ clean and unused. For authorized remote delivery without a required MR/queue,
 the shared checkout. Respect existing hooks and pipeline triggers. If a shared
 checkout is busy, leave it intact and report which ref contains the result.
 
-Retire only this task's clean worktree/branch, after its commits are integrated,
-needed artifacts preserved, and no chat still needs it. Never bulk-delete task branches.
+## Retire this task's branches
+
+When delivery is complete, clean up the task-owned worktree and local branch;
+if this task published a temporary remote branch, retire that exact branch too
+when remote delivery/cleanup is authorized. Never publish a branch just to delete
+it. Check that no open MR, handoff, other chat or person still needs it. Preserve
+artifacts (including ignored files). A closed MR, squash or cherry-pick alone
+does not prove the original tip was integrated: retain it for explicit review.
+
+From the task worktree, `autocoding finish` previews local cleanup; add `--remote`
+to check the exact branch and live `origin/dev` at the push destination. The
+default never deletes anything. With ownership confirmed, repeat the same command
+with `--apply <full-tip-from-preview>`. This removes only an unchanged, clean,
+unlocked worktree and its exact merged local ref. In remote mode it first deletes
+only the matching remote tip using a deletion-only lease and reads it back;
+absence is fine. A moved tip, pending integration, unreachable remote or unknown
+ownership means keep the branch and report why. If shared local `dev` is behind,
+defer cleanup rather than moving a busy checkout. Never sweep `codex/*`, force
+remove, rewrite `dev`, or claim remote cleanup after a local-only command.
 
 ## Clones with the optional Git guard
 
 `python3 config/git-workflow/guard.py status` checks the local hook chain.
-Explicit `install` on an opted-in clone preserves existing hooks and task
+Explicit `install` on an opted-in clone binds its reviewed clone-local identity
+to its single origin push destination and preserves existing hooks and task
 receipts across linked worktrees; it does not install on CI or prevent editor
 writes. Authorized `uninstall` restores the previous hook setting and retains
 recovery data. To test the guard itself, run `python3 -B config/git-workflow/test_guard.py`

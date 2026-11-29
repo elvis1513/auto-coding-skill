@@ -7,6 +7,9 @@ This entry is project-owned. Init/sync create it only when missing.
 Put the project's actual workspace/output boundaries, focused validation commands,
 delivery restrictions and active environment roles here. Include only facts that
 change how work is done; omit inapplicable fields and unknown values.
+When applicable, identify the owning Git profile/approved remote and the source
+of required ticket trailers. Reference private identity data rather than copying
+it into shared templates or public documentation.
 
 ## Topic and access index
 

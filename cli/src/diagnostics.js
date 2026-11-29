@@ -6,6 +6,7 @@ import { spawnSync } from "node:child_process";
 // until reviewed. Do not silently replace a downstream fix on the next release.
 const originalGuard = "7e47fce43263ae1cfa440565b1d56af0a865db36da3566e6cbac7a2de9cb4804";
 const knownPairs = new Set([
+  "64c7e3c50af7e49beced6748cd0481b952654d116de649437c2558a80d63c204:baa38bfdeff68c64136f9158fa6149ab3dca05cd705755839883d3a81e65cecc", // v5.2.0
   originalGuard + ":d593fa6aae02a31b0d148b90325b514565ed1661fc647f46f529a3bf980d8c3b",
   originalGuard + ":absent", // original single-file adoption, before fixtures were distributed
   "f654b2875e33670212bfdd365779ef9a87c6636daec57c4035eb7c1587798a2e:231b711228791209d9a1655f368f50d5032c8cfc0964c9c5013d765ddd91f4a3",
@@ -77,6 +78,7 @@ export function diagnostics({ packageRoot, managedTarget, sha256 }) {
     return { status: ok ? "active" : "needs-review", source: state, ok, version: detail?.version ?? null,
       expected_version: detail?.expected_version ?? null, interpreter: detail?.interpreter ?? null,
       runtime_matches: detail?.runtime_matches ?? null, hooks_match: detail?.hooks_match ?? null,
+      identity_matches: detail?.identity_matches ?? null,
       ...(!ok ? { next } : {}) };
   }
 

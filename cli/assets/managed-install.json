@@ -1,10 +1,10 @@
 {
   "schema_version": 2,
-  "skill_version": "5.2.0",
+  "skill_version": "5.3.0",
   "asset_files": [
     {
       "path": "SKILL.md",
-      "sha256": "64888606212f2d3f833d857197d617ab9cac7ea7fe86352842e49bbb9bf4291f"
+      "sha256": "2670f6fd0af648fd2fbf3162b0a4018c743ff245b3ab7b219a73fa492e3ee877"
     },
     {
       "path": "data/templates/ENVIRONMENT.md",
@@ -12,7 +12,7 @@
     },
     {
       "path": "data/templates/PROJECT.md",
-      "sha256": "221ca1288d8e753900719182a37769f68a1e1ab2e42f6e3180373434aa7fd08b"
+      "sha256": "d25821d05037fde23d936306c63594c8bc0013c00d525dd2764d07ca398c7f37"
     },
     {
       "path": "data/templates/architecture/.gitkeep",
@@ -20,7 +20,7 @@
     },
     {
       "path": "data/templates/bridges/AGENTS.md",
-      "sha256": "0c3aa3de1b09b19c5797aaa20b77b3f5fc1f8242223a724d878ab4c17f9e3c9b"
+      "sha256": "85f37074eec2e5f4aead16fd32258cde1b16b8c71261b4bcf7ba4d8a373be102"
     },
     {
       "path": "data/templates/deployment/.gitkeep",
@@ -40,7 +40,7 @@
     },
     {
       "path": "references/parallel-development.md",
-      "sha256": "e73e646aa0b300c9d5ef26c8044e26f11c1d4c3f97a07ef26a5a263a42fa540f"
+      "sha256": "f4e30d455faa0ca5de7385d4921cada7c42fea841b77c1d79b975480328cdd8d"
     }
   ]
 }

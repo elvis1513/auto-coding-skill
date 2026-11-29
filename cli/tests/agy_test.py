@@ -6,86 +6,155 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 module = Path(__file__).resolve().parents[2] / "src/auto-coding-skill/scripts/agy.py"
 spec = importlib.util.spec_from_file_location("optional_agy", module)
 a = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(a)
 QUOTA = "Gemini Models\tWeekly Limit Remaining\t98%\tdate\nGemini Models\tFive Hour Limit Remaining\t50%\tdate"
-MODEL = "gemini-fixture\tGemini Fixture"
+MODEL = "gemini-fixture-light"
+LEVEL = "light"
+ROW = MODEL+"\tGemini Fixture (Light)"
+ALT = "gemini-9.2-example-deep"
+CAT = "claude-fixture\tClaude Fixture\n"+ALT+"\tGemini Example (Deep)\n"+ROW+"\ngemini-pro-orchestrator\tOrchestrator (Fixture)"
 RESULT = json.dumps({"event": "result", "result": {"num_turns": 1, "status": "SUCCESS", "response": "fixture",
                      "usage": {"input_tokens": 17, "output_tokens": 4, "unexpected": "private"}}})
 
 
+def effort_reply(current=LEVEL, adjustable=True):
+    return json.dumps({"status":"SUCCESS","num_turns":0,"command":{"name":"effort","data":{
+        "adjustable":adjustable,"current":current,"available":[LEVEL,"deep"] if adjustable else []}}})
+
+
 class Routing(unittest.TestCase):
-    def route_with(self, replies, prompt="synthetic task", probe=False):
-        calls = []
+    def route_with(self, prompt="synthetic task", probe=False, model=MODEL, effort=LEVEL, **replies):
+        self.calls = []
+        self.hints = Mock()
+        self.hints.get.side_effect = lambda name, _: replies.get("cache",{}).get(name)
         def invoke(argv, where, env, data=None, timeout=None):
-            self.assertTrue(Path(where).is_dir())
-            self.assertNotEqual(Path(where), Path.cwd())
-            self.assertNotIn("SSH_AUTH_SOCK", env)
-            self.assertNotIn("GEMINI_API_KEY", env)
-            self.assertNotIn("OPENAI_API_KEY", env)
-            self.assertNotIn("CODEX_THREAD_ID", env)
+            self.assertTrue(Path(where).is_dir()); self.assertNotEqual(Path(where),Path.cwd())
+            for key in ("SSH_AUTH_SOCK","GEMINI_API_KEY","OPENAI_API_KEY","CODEX_THREAD_ID"):
+                self.assertNotIn(key,env)
+            self.calls.append((argv,data))
             if argv[-1:] == ["models"]:
-                self.assertIsNone(data)
-                calls.append((argv,data))
-                return replies[len(calls)-1]
-            opts=json.loads(argv[argv.index("--settings")+1])
-            self.assertIs(opts["useG1Credits"], False)
-            self.assertEqual(opts["toolPermission"], "strict")
-            self.assertIn("mcp(*)", opts["permissions"]["deny"])
-            self.assertEqual(opts["modelProvider"], "")
-            self.assertNotIn(prompt, argv)
-            calls.append((argv,data))
-            return replies[len(calls)-1]
-        self.calls = calls
-        with patch.object(a.shutil, "which", return_value="/fixture/agy"), patch.object(a, "isolation", return_value=[]), \
-             patch.object(a, "empty_project"), patch.object(a,"call",side_effect=invoke):
-            return a.route(prompt,probe)
+                self.assertIsNone(data); return replies.get("catalog",CAT)
+            settings=json.loads(argv[argv.index("--settings")+1])
+            self.assertIs(settings["useG1Credits"],False); self.assertEqual(settings["toolPermission"],"strict")
+            self.assertIn("mcp(*)",settings["permissions"]["deny"]); self.assertEqual(settings["modelProvider"],"")
+            self.assertNotIn(prompt,argv)
+            if data is not None:
+                reply=replies.get("result",RESULT)
+                if isinstance(reply,Exception):raise reply
+                return reply
+            command=argv[argv.index("-p")+1]
+            if command=="/usage":
+                again=sum("/usage" in c for c,_ in self.calls)>1
+                return replies.get("last_quota",replies.get("quota",QUOTA)) if again else replies.get("quota",QUOTA)
+            if command=="/model":return replies.get("selected",ROW)
+            if command=="/effort":return replies.get("levels",effort_reply())
+            self.fail("unexpected command "+command)
+        with patch.object(a.shutil,"which",return_value="/fixture/agy"), patch.object(a,"isolation",return_value=[]), \
+             patch.object(a,"empty_project"), patch.object(a,"Hints",return_value=self.hints), patch.object(a,"call",side_effect=invoke):
+            return a.route(prompt,probe,model,effort)
 
-    def test_empty_windows_never_send_a_task_to_either_model(self):
-        for q in [QUOTA.replace("98%","0%"), QUOTA.replace("50%","0%"), QUOTA.splitlines()[0],
-                  QUOTA.replace("98%","101%"), QUOTA+"\n"+QUOTA.splitlines()[1],
-                  QUOTA.replace("Gemini Models","Another group")]:
-            with self.assertRaises(a.LocalOnly):self.route_with([q])
-            self.assertEqual(len(self.calls),1)
-            self.assertIsNone(self.calls[0][1])
+    def no_payload(self):self.assertFalse(any(data for _,data in self.calls))
 
-    def test_probe_never_sends_prompt_and_private_provider_is_not_used(self):
-        report=self.route_with([QUOTA,MODEL],probe=True)
-        self.assertEqual(report["quota"],{"weekly":98,"five_hour":50})
-        self.assertTrue(all(data is None for _,data in self.calls))
-        for wrong in ("anything else","custom-api://endpoint\tGemini Fixture","claude-fixture\tClaude"):
-            with self.assertRaises(a.LocalOnly):self.route_with([QUOTA,wrong,wrong])
-            self.assertTrue(all(data is None for _,data in self.calls))
-        self.assertEqual(self.route_with([QUOTA,"a different group",MODEL,RESULT])["model"],"gemini-fixture")
+    def test_unavailable_windows_never_send_even_when_a_partner_has_quota(self):
+        for q in (QUOTA.replace("98%","0%"),QUOTA.replace("50%","0%"),QUOTA.splitlines()[0],
+                  QUOTA.replace("98%","101%"),QUOTA+"\n"+QUOTA.splitlines()[1],QUOTA.replace("Gemini Models","Other Models")):
+            with self.assertRaises(a.LocalOnly):self.route_with(quota=q+"\nPartner Models\tWeekly Limit Remaining\t100%")
+            self.assertEqual(len(self.calls),1);self.no_payload()
 
-    def test_exactly_one_turn_stdin_only_with_no_recursive_or_privileged_tools(self):
-        with patch.dict(os.environ,{"GEMINI_API_KEY":"dummy","OPENAI_API_KEY":"dummy","SSH_AUTH_SOCK":"dummy","CODEX_THREAD_ID":"dummy"}):
-            r=self.route_with([QUOTA,MODEL,RESULT])
-        self.assertEqual(r["answer"],"fixture")
-        self.assertEqual(r["usage"],{"input_tokens":17,"output_tokens":4})
-        traffic=[(cmd,data) for cmd,data in self.calls if data]
-        self.assertEqual(len(traffic),1)
-        cmd,data=traffic[0]
-        self.assertIn("synthetic task",json.loads(data)["message"]["content"])
-        self.assertIn("--disable-slash-commands",cmd)
+    def test_public_percentage_fixtures(self):
+        cases=[("0%",True),("42%",True),("100%",True),("00%",False),("101%",False),("-1%",False),("50.5%",False),("50%%",False)]
+        for text,valid in cases:
+            with self.subTest(text=text):
+                try:a.quota(QUOTA.replace("98%",text));parsed=True
+                except a.LocalOnly as error:parsed=str(error)=="quota-exhausted"
+                self.assertEqual(valid,parsed)
+
+    def test_probe_exposes_only_direct_native_catalog_and_no_task(self):
+        result=self.route_with(probe=True,model=None,effort=None)
+        self.assertEqual(result["quota"],{"weekly":98,"five_hour":50})
+        self.assertEqual(set(result["models"]),{MODEL,ALT});self.assertFalse(result["dispatched"]);self.no_payload()
+        for bad in ("custom-provider\tGemini Fixture","claude-a\tClaude","gemini-orchestrator\tGemini Planner"):
+            with self.assertRaises(a.LocalOnly):self.route_with(catalog=bad)
+            self.no_payload()
+
+    def test_no_implicit_default_or_first_row(self):
+        for model,effort in ((None,None),(MODEL,None),(None,LEVEL)):
+            with self.assertRaisesRegex(a.LocalOnly,"select-model-and-effort"):self.route_with(model=model,effort=effort)
+            self.assertEqual(self.calls,[])
+        for model,label,level in ((ALT,"Gemini Example (Deep)","deep"),(MODEL,"Gemini Fixture (Light)",LEVEL)):
+            r=self.route_with(model=model,effort=level,selected=model+"\t"+label,levels=effort_reply(level))
+            self.assertEqual((r["model"],r["effort"]),(model,level))
+            flags=[c for c,d in self.calls if d][0]
+            self.assertEqual(flags[flags.index("--model")+1],model);self.assertEqual(flags[flags.index("--effort")+1],level)
+
+    def test_unlisted_or_silently_changed_selection_never_dispatches(self):
+        for kwargs in ({"model":"claude-fixture"},{"model":"unknown"},{"catalog":ROW+"\n"+MODEL+"\tGemini Other"},
+                       {"selected":ALT+"\tGemini Example"},{"levels":effort_reply("deep")},
+                       {"levels":effort_reply().replace('"num_turns": 0','"num_turns": 1')},
+                       {"levels":effort_reply("unsupported")},{"effort":"--override"}):
+            with self.subTest(kwargs=kwargs),self.assertRaises(a.LocalOnly):self.route_with(**kwargs)
+            self.no_payload()
+
+    def test_inspect_efforts_and_fixed_model_without_setting_global_defaults(self):
+        r=self.route_with(probe=True,effort=None)
+        self.assertEqual(r["efforts"]["available"],[LEVEL,"deep"]);self.no_payload()
+        r=self.route_with(effort="fixed",levels=effort_reply(None,False))
+        self.assertTrue(r["dispatched"]);self.assertNotIn("--effort",[c for c,d in self.calls if d][0])
+        with self.assertRaisesRegex(a.LocalOnly,"effort-mismatch"):self.route_with(effort="fixed")
+        self.no_payload()
+
+    def test_concurrent_spend_at_dispatch(self):
+        with self.assertRaisesRegex(a.LocalOnly,"quota-exhausted"):self.route_with(last_quota=QUOTA.replace("50%","0%"))
+        self.no_payload();self.hints.put.assert_any_call("limit",True)
+
+    def test_cache_is_never_authority_to_send(self):
+        r=self.route_with(probe=True,model=None,effort=None,cache={"catalog":ROW})
+        self.assertEqual(list(r["models"]),[MODEL]);self.assertFalse(any(c[-1]=="models" for c,_ in self.calls))
+        with self.assertRaisesRegex(a.LocalOnly,"model-not-advertised"):
+            self.route_with(cache={"catalog":ROW},catalog=ALT+"\tGemini New")
+        self.no_payload()
+        with self.assertRaisesRegex(a.LocalOnly,"quota-exhausted"):self.route_with(cache={"limit":True})
+        self.assertEqual(self.calls,[])
+
+    def test_exactly_one_turn_stdin_only_no_privileged_tools(self):
+        with patch.dict(os.environ,{k:"synthetic" for k in ("GEMINI_API_KEY","OPENAI_API_KEY","SSH_AUTH_SOCK","CODEX_THREAD_ID")}):
+            r=self.route_with()
+        self.assertEqual(r["answer"],"fixture");self.assertEqual(r["usage"],{"input_tokens":17,"output_tokens":4})
+        [(cmd,body)]=[(cmd,data) for cmd,data in self.calls if data]
+        self.assertIn("synthetic task",json.loads(body)["message"]["content"]);self.assertIn("--disable-slash-commands",cmd)
         self.assertIn("--sandbox",cmd)
-        self.assertTrue(all(flag not in cmd for flag in ("--continue","--remote-agent","--add-dir","--dangerously-skip-permissions")))
+        self.assertTrue(all(f not in cmd for f in ("--continue","--remote-agent","--add-dir","--dangerously-skip-permissions")))
 
-    def test_empty_failed_multiple_or_tool_using_responses_do_not_become_answers(self):
-        tool=json.dumps({"event":"step_update","step_update":{"step_type":"tool","tool_name":"run_command"}})
-        for stream in ("", RESULT+"\n"+RESULT,tool+"\n"+RESULT,RESULT.replace("SUCCESS","ERROR"),
-                       RESULT.replace('"num_turns": 1','"num_turns": 3'),RESULT.replace('"response": "fixture"','"response": ""')):
-            with self.assertRaises(a.LocalOnly):self.route_with([QUOTA,MODEL,stream])
-            self.assertEqual(len(self.calls),3)
+    def test_unsuccessful_or_uncertain_delivery_never_retries(self):
+        tool=json.dumps({"event":"step_update","step_update":{"step_type":"tool","tool_name":"read_file"}})
+        for result in ("",RESULT+"\n"+RESULT,tool+"\n"+RESULT,RESULT.replace("SUCCESS","ERROR"),
+                       RESULT.replace('"num_turns": 1','"num_turns": 3'),RESULT.replace('"response": "fixture"','"response": ""'),
+                       a.LocalOnly("timed-out"),a.LocalOnly("cli-unavailable-or-limited"),ValueError("invalid"),"{broken"):
+            with self.assertRaises(a.LocalOnly) as e:self.route_with(result=result)
+            self.assertTrue(e.exception.attempt["dispatched"]);self.assertEqual(sum(bool(d) for _,d in self.calls),1)
 
-    def test_refuse_empty_oversize_or_clear_credentials_before_any_call(self):
-        for bad in ("", "authorization: bearer fake-fixture-only", "-----BEGIN RSA PRIVATE KEY-----","x"*(a.MAX_INPUT+1)):
-            with self.assertRaises(a.LocalOnly):self.route_with([],bad)
+    def test_refuse_empty_oversize_or_clear_secrets_before_any_call(self):
+        for bad in ("","authorization: bearer fake-fixture-only","-----BEGIN RSA PRIVATE KEY-----","x"*(a.MAX_INPUT+1)):
+            with self.assertRaises(a.LocalOnly):self.route_with(prompt=bad)
             self.assertFalse(self.calls)
+
+    @unittest.skipUnless(hasattr(os,"getuid"),"requires a POSIX private cache")
+    def test_metadata_cache_bounded_scoped_and_safe_under_links(self):
+        with tempfile.TemporaryDirectory() as d:
+            base=Path(d).resolve();home=base/"home";marker=home/".gemini/google_accounts.json"
+            marker.parent.mkdir(parents=True);marker.write_text("fixture");binary=base/"binary";binary.touch()
+            with patch.object(Path,"home",return_value=home),patch.object(a.tempfile,"gettempdir",return_value=str(base)):
+                h=a.Hints(binary);self.assertIsNotNone(h.root);h.put("catalog",ROW);self.assertEqual(h.get("catalog",120),ROW)
+                with patch.object(a.time,"time",return_value=a.time.time()+121):self.assertIsNone(h.get("catalog",120))
+                marker.write_text("different fixture account");self.assertIsNone(a.Hints(binary).get("catalog",120))
+                path=h.root/"catalog";path.unlink();path.symlink_to(binary)
+                self.assertIsNone(h.get("catalog",120));h.put("catalog",ROW);self.assertEqual(binary.read_bytes(),b"")
+                os.chmod(h.root,0o755);self.assertIsNone(a.Hints(binary).root)
 
     def test_default_project_must_be_the_empty_builtin_not_a_link_or_multi_root(self):
         with tempfile.TemporaryDirectory() as d:

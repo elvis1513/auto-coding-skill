@@ -1,6 +1,6 @@
 ---
 name: auto-coding-skill
-description: Use in opted-in projects for project context, optional quota-aware agy assistance, or safe updates to managed guidance.
+description: Use in opted-in projects for project context, task-matched Gemini-first assistance under Codex control, or safe updates to managed guidance.
 ---
 
 # Auto Coding Skill
@@ -21,7 +21,9 @@ review and migrate project facts before explicitly replacing it with a private
 external backup. Existing project documents are never overwritten by init/sync.
 `autocoding doctor` is an optional read-only diagnostic, not a development step.
 
-Codex owns delivery. When an independently useful piece can be shared, it may
-delegate that piece once to [optional agy assistance](references/optional-agy.md).
-Every installation has this option; ordinary tasks need no second pass or quota
-probe. If agy is unavailable or out of quota, continue here with Codex.
+Codex owns delivery. Before drafting a shareable, independently checkable result
+that would save meaningful Codex work, prefer [agy](references/optional-agy.md)
+as its first producer when included Gemini quota is available. Choose one live
+model and thinking effort for this task. Validate its result locally; do not
+produce a second draft for comparison. Keep trivial, private or privileged work
+here. If agy is unavailable, out of quota or unsuccessful, continue in this chat.

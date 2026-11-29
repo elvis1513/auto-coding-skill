@@ -1,14 +1,17 @@
 """Optional, one-way text worker. Never launches Codex or loads a project into agy."""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
+import time
 
 
 class LocalOnly(Exception):
@@ -16,6 +19,7 @@ class LocalOnly(Exception):
     def __init__(self, reason, usage=None):
         super().__init__(reason)
         self.usage = usage or {}
+        self.attempt = {}
 
 
 PERMISSIONS = {k: [] for k in ("allow", "ask")}
@@ -47,12 +51,79 @@ def quota(text):
     return found
 
 
-def native_model(text):
+def catalog(text):
+    """Only named, direct native variants; provider aliases and orchestration are not workers."""
+    rows = {}
     for line in text.splitlines():
         fields = line.strip().split("\t")
-        if len(fields) == 2 and re.fullmatch(r"gemini-[a-z0-9-]+", fields[0]) and fields[1].startswith("Gemini "):
-            return fields[0]
-    raise LocalOnly("native-gemini-not-selected")
+        if len(fields) != 2: continue
+        key, label = fields
+        if (not re.fullmatch(r"gemini-[a-z0-9][a-z0-9.-]{0,94}", key) or
+                not re.fullmatch(r"Gemini [\w .()+-]{1,90}", label) or
+                "orchestrat" in (key + label).lower()): continue
+        if key in rows and rows[key] != label: raise LocalOnly("ambiguous-catalog")
+        rows[key] = label
+    if not rows or len(rows) > 160: raise LocalOnly("native-catalog-unavailable")
+    return rows
+
+
+def effort_info(raw):
+    obj = json.loads(raw)
+    cmd = obj["command"]
+    if obj.get("status") != "SUCCESS" or obj.get("num_turns") != 0 or cmd.get("name") != "effort":
+        raise LocalOnly("effort-unverified")
+    data = cmd["data"]
+    if data.get("adjustable") is False:
+        return {"current": "fixed", "available": ["fixed"]}
+    levels = data.get("available")
+    if (data.get("adjustable") is not True or not isinstance(levels, list) or not levels or
+            any(not isinstance(v, str) or not re.fullmatch(r"[a-z][a-z0-9-]{0,23}", v) or v == "fixed" for v in levels)
+            or data.get("current") not in levels):
+        raise LocalOnly("effort-unverified")
+    return {"current": data["current"], "available": levels}
+
+
+class Hints:
+    """Best-effort metadata only: no briefs, answers, credentials or positive quota decisions."""
+    def __init__(self, binary):
+        self.root = None
+        if not hasattr(os, "getuid") or not hasattr(os, "O_NOFOLLOW"): return
+        try:
+            account = Path.home() / ".gemini/google_accounts.json"
+            if account.is_symlink() or not account.is_file(): return
+            marks = [(s.st_dev, s.st_ino, s.st_mtime_ns, s.st_size) for s in (account.stat(), binary.stat())]
+            self.key = hashlib.sha256(repr(marks).encode()).hexdigest()
+            root = Path(tempfile.gettempdir()).resolve() / ("autocoding-agy-hints-" + str(os.getuid()))
+            if any((v / ".git").exists() for v in (root, *root.parents)): return
+            root.mkdir(mode=0o700, exist_ok=True)
+            s = root.lstat()
+            if stat.S_ISDIR(s.st_mode) and s.st_uid == os.getuid() and not (s.st_mode & 0o077):
+                self.root = root
+        except OSError: pass
+
+    def get(self, name, ttl):
+        if self.root is None: return None
+        try:
+            fd = os.open(self.root / name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            with os.fdopen(fd, "rb") as f:
+                s = os.fstat(f.fileno())
+                if not stat.S_ISREG(s.st_mode) or s.st_uid != os.getuid() or s.st_mode & 0o077: return None
+                entry = json.loads(f.read(32769)) if s.st_size <= 32768 else {}
+            if entry["key"] == self.key and 0 <= time.time() - entry["at"] < ttl:
+                return entry["value"]
+        except (OSError, ValueError, TypeError, KeyError): pass
+
+    def put(self, name, value):
+        if self.root is None: return
+        tmp = None
+        try:
+            with tempfile.NamedTemporaryFile(mode="w", dir=self.root, delete=False) as f:
+                tmp = Path(f.name)
+                json.dump({"key": self.key, "at": time.time(), "value": value}, f)
+            os.replace(tmp, self.root / name)
+        except OSError: pass
+        finally:
+            if tmp is not None: tmp.unlink(missing_ok=True)
 
 
 def trusted_binary():
@@ -170,48 +241,83 @@ def answer(events):
     return {"answer": r["response"], "usage": usage}
 
 
-def route(prompt, probe=False):
+def route(prompt, probe=False, model=None, effort=None):
     binary = trusted_binary()
     if not probe and (not prompt.strip() or len(prompt.encode()) > MAX_INPUT or SECRET.search(prompt)):
         raise LocalOnly("input-not-shareable")
+    if not probe and (not model or not effort):
+        raise LocalOnly("select-model-and-effort")
+    if effort is not None and (not model or not re.fullmatch(r"[a-z][a-z0-9-]{0,23}", effort)):
+        raise LocalOnly("invalid-effort")
     with tempfile.TemporaryDirectory(prefix="autocoding-agy-") as temp:
         work = Path(temp).resolve()
         client = [*isolation(binary, work), str(binary)]
         cmd = [*client, "--sandbox", "--settings",
                json.dumps(SETTINGS), "--log-file", str(work / "cli.log")]
         env = session_env()
-        available = quota(call([*cmd, "-p", "/usage", "--print-timeout", "15s"], work, env))
-        selection = call([*cmd, "-p", "/model", "--print-timeout", "15s"], work, env)
-        try:
-            model = native_model(selection)
-        except LocalOnly:
-            # Pick a currently advertised native model for this turn only; never switch the user's default.
-            model = native_model(call([*client, "models"], work, env))
-        if probe: return {"route": "agy", "quota": available, "model": model}
-        # stdin only, one new turn. Never pass a repository path, a thread ID, or another CLI to the worker.
+        hints = Hints(binary)
+        if hints.get("limit", 20) is True: raise LocalOnly("quota-exhausted")
+        def meta(flags, command, structured=False):
+            fmt = ["--output-format", "json"] if structured else []
+            return call([*cmd, *flags, "-p", command, *fmt, "--print-timeout", "15s"], work, env)
+        def remaining():
+            try: return quota(meta([], "/usage"))
+            except LocalOnly as e:
+                if str(e) == "quota-exhausted": hints.put("limit", True)
+                raise
+        available = remaining()
+        # Cached catalog is a discovery hint only. Dispatch always checks the live catalog.
+        advertised = hints.get("catalog", 120) if probe and not model else None
+        if not isinstance(advertised, str):
+            rows = catalog(call([*client, "models"], work, env))
+            hints.put("catalog", "\n".join(k+"\t"+v for k, v in rows.items()))
+        else:
+            rows = catalog(advertised)
+        if probe and not model:
+            return {"route": "agy", "dispatched": False, "quota": available, "models": rows}
+        if model not in rows: raise LocalOnly("model-not-advertised")
+        flags = ["--model", model]
+        if effort and effort != "fixed": flags += ["--effort", effort]
+        if list(catalog(meta(flags, "/model"))) != [model]: raise LocalOnly("model-mismatch")
+        levels = effort_info(meta(flags, "/effort", True))
+        if effort is not None and levels["current"] != effort: raise LocalOnly("effort-mismatch")
+        if probe:
+            return {"route": "agy", "dispatched": False, "quota": available, "model": model, "efforts": levels}
+        # Recheck the shared entitlement after selection, immediately before sending any material.
+        available = remaining()
+        attempt = {"model": model, "effort": effort, "dispatched": True}
         request = {"event": "user", "message": {"content": "Use only the supplied text. Do not use tools or other agents. "
                     "Return the requested deliverable directly.\n\n" + prompt}}
         empty_project(Path.home().resolve())
-        raw = call([*cmd, "--model", model, "--disable-slash-commands", "--input-format", "stream-json",
-                    "--output-format", "stream-json", "--print-timeout", "90s"], work, env,
-                   (json.dumps(request, ensure_ascii=False) + "\n").encode(), 100)
-        return {"route": "agy", "quota": available, "model": model, **answer(raw)}
+        start = time.monotonic()
+        try:
+            raw = call([*cmd, *flags, "--disable-slash-commands", "--input-format", "stream-json",
+                        "--output-format", "stream-json", "--print-timeout", "90s"], work, env,
+                       (json.dumps(request, ensure_ascii=False) + "\n").encode(), 100)
+            parsed = answer(raw)
+        except (LocalOnly, OSError, ValueError, TypeError, AttributeError, KeyError) as exc:
+            error = exc if isinstance(exc, LocalOnly) else LocalOnly("invalid-or-unconfirmed-result")
+            error.attempt = {**attempt, "elapsed_ms": int((time.monotonic()-start)*1000)}
+            raise error
+        return {"route": "agy", **attempt, "quota": available, "elapsed_ms": int((time.monotonic()-start)*1000), **parsed}
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     group = p.add_mutually_exclusive_group(required=True)
-    group.add_argument("--probe", action="store_true", help="account quota only; no model turn")
+    group.add_argument("--probe", action="store_true", help="discover quota, models or a model's efforts; no model turn")
     group.add_argument("--share", choices=("public", "approved"), help="declare that the exact stdin is shareable")
+    p.add_argument("--model", help="one exact, currently advertised direct Gemini model ID")
+    p.add_argument("--effort", help="the task-selected effort advertised for that variant (fixed for a fixed model)")
     args = p.parse_args()
     try:
         prompt = "" if args.probe else sys.stdin.buffer.read(MAX_INPUT + 1).decode()
-        result = route(prompt, args.probe)
+        result = route(prompt, args.probe, args.model, args.effort)
     except LocalOnly as e:
-        result = {"route": "codex", "reason": str(e)}
+        result = {"route": "codex", "reason": str(e), "dispatched": False, **e.attempt}
         if e.usage: result["usage"] = e.usage
-    except (OSError, UnicodeError, ValueError, TypeError, AttributeError):
-        result = {"route": "codex", "reason": "unavailable-or-unrecognized"}
+    except (OSError, UnicodeError, ValueError, TypeError, AttributeError, KeyError):
+        result = {"route": "codex", "reason": "unavailable-or-unrecognized", "dispatched": False}
     print(json.dumps(result, ensure_ascii=False))
 
 

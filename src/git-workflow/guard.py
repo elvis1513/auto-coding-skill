@@ -481,7 +481,7 @@ def worktrees():
             for entry in entries if entry]
 
 
-def ready_worktree(task):
+def owned_worktree(task):
     rows = worktrees()
     owners = [w for w in rows if w.get("branch") == task["branch"]]
     if (len(owners) != 1 or Path(owners[0]["worktree"]).resolve() != Path(task["worktree"]).resolve()
@@ -491,10 +491,40 @@ def ready_worktree(task):
     if any((directory / name).exists() for name in (
             "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-apply", "rebase-merge", "sequencer", "BISECT_START")):
         raise Rejected("An unfinished Git operation still uses the task worktree.")
-    if git("--no-optional-locks", "status", "--porcelain=v1", "-z", "--untracked-files=normal",
-           "--ignored=matching", "--ignore-submodules=none").stdout:
-        raise Rejected("Preserve tracked, untracked and ignored files/artifacts before retiring the worktree.")
     return rows[0]["worktree"]
+
+
+def empty_local_dirs(root):
+    # Git reports an ignored .local/ even when only empty test directories remain.
+    # Never follow links/mounts, and never exempt other ignored roots or actual data.
+    remaining = [root]
+    inspected = 0
+    while remaining:
+        directory = remaining.pop()
+        inspected += 1
+        if directory.is_symlink() or directory.is_mount() or not directory.is_dir():
+            return False
+        try:
+            with os.scandir(directory) as entries:
+                for entry in entries:
+                    if not entry.is_dir(follow_symlinks=False) or inspected + len(remaining) >= 1024:
+                        return False
+                    remaining.append(Path(entry.path))
+        except OSError:
+            return False
+    return True
+
+
+def ready_worktree(task):
+    primary = owned_worktree(task)
+    items = git("--no-optional-locks", "status", "--porcelain=v1", "-z", "--untracked-files=normal",
+                "--ignored=matching", "--ignore-submodules=none", cwd=task["worktree"]).stdout.split("\0")
+    for item in filter(None, items):
+        if item == "!! .local/" and empty_local_dirs(Path(task["worktree"]) / ".local"):
+            continue
+        raise Rejected("Preserve tracked, untracked and ignored files first; "
+                       "preview explicitly disposable files with autocoding artifacts.")
+    return primary
 
 
 def remote_cleanup_state(ref, tip):

@@ -11,8 +11,9 @@ worktree based on current `dev`. Reuse the same worktree for follow-ups; do not
 edit on shared `dev` or switch, stash, or clean another chat's workspace.
 Use the approved clone-local author/email; write `type(scope): 中文摘要` and Chinese
 explanatory prose, retaining real project trailers. Resolve conflicts in the task
-worktree and integrate without force. Retire only this task's verified merged
-local/remote branches. For the exact rules and safe cleanup see
+worktree and integrate without force. At handoff, preserve delivered artifacts;
+retire only this task's disposable previews, scratch resources, worktree and
+verified merged local/remote branches. For the exact rules and safe cleanup see
 [parallel development](.agents/skills/auto-coding-skill/references/parallel-development.md).
 Read-only work needs no branch.
 

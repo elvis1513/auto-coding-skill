@@ -30,7 +30,7 @@ const files = payload?.[0]?.files?.map(item => String(item.path || "")) || [];
 const forbidden = files.filter(file =>
   /(^|\/)__pycache__(\/|$)/.test(file) || /\.py[cod]$/i.test(file),
 );
-if (["cli/assets/managed-install.json", "cli/src/diagnostics.js", "src/git-workflow/guard.py",
+if (["cli/assets/managed-install.json", "cli/src/diagnostics.js", "cli/src/artifacts.py", "src/git-workflow/guard.py",
      "src/git-workflow/test_guard.py"].some(file => !files.includes(file))) {
   process.stderr.write("A required manifest, diagnostic or optional Git guard asset is missing\n");
   process.exit(1);

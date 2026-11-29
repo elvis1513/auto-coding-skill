@@ -90,6 +90,10 @@ rewritten. A changed origin/identity needs explicit review, not an automatic
 repin. Existing project hooks continue to enforce project-specific ticket rules.
 
 `autocoding check-commit [REV]` checks an actual commit without installing hooks.
+`autocoding artifacts` previews this task's scratch/visualization boundaries.
+Select exact disposable files with `--scratch FILE` or `--visual ABS_FILE`
+and use the resulting `--archive PLAN` only after integration. Moves are
+recoverable; final deliverables, shared output and other chats are not swept.
 `autocoding finish [--remote]` previews retirement of the current task only.
 Add `--apply FULL_TIP` after confirming no active user, handoff or open MR needs
 it. Local cleanup requires ancestry in local `dev`; remote mode also verifies

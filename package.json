@@ -22,7 +22,7 @@
     "test:src": "node -e \"const fs=require('fs'); for (const file of ['src/auto-coding-skill/SKILL.md','src/auto-coding-skill/data/templates/ENVIRONMENT.md','src/auto-coding-skill/data/templates/PROJECT.md','src/auto-coding-skill/data/templates/architecture/.gitkeep','src/auto-coding-skill/data/templates/product/.gitkeep','src/auto-coding-skill/data/templates/bridges/AGENTS.md']) if (!fs.existsSync(file)) throw new Error('missing '+file); console.log('source-doc-assets-ok')\"",
     "check:assets": "node cli/src/sync-assets.js --check",
     "sync-assets": "node cli/src/sync-assets.js",
-    "test:guard": "python3 -B src/git-workflow/test_guard.py -q",
+    "test:guard": "python3 -B src/git-workflow/test_guard.py -q && python3 -B cli/tests/artifacts_test.py -q",
     "release:check": "npm run check:assets && npm run test:src && npm run test && npm run test:guard && npm run check:package"
   },
   "license": "MIT",

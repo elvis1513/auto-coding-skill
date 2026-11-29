@@ -6,6 +6,7 @@ import { spawnSync } from "node:child_process";
 // until reviewed. Do not silently replace a downstream fix on the next release.
 const originalGuard = "7e47fce43263ae1cfa440565b1d56af0a865db36da3566e6cbac7a2de9cb4804";
 const knownPairs = new Set([
+  "2a43ae8ed05856bb4fd4ce1d1ba13c8396b3124328434cf02507e59be9f0f336:371484dd7e57917e6e07640afee7eb297ec7e2173f1d1030da48be9e7af44f85", // pre-release v3
   "64c7e3c50af7e49beced6748cd0481b952654d116de649437c2558a80d63c204:baa38bfdeff68c64136f9158fa6149ab3dca05cd705755839883d3a81e65cecc", // v5.2.0
   originalGuard + ":d593fa6aae02a31b0d148b90325b514565ed1661fc647f46f529a3bf980d8c3b",
   originalGuard + ":absent", // original single-file adoption, before fixtures were distributed

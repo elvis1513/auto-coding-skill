@@ -9,9 +9,10 @@ import { diagnostics } from "./diagnostics.js";
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 // Use the packaged helper even in projects without installed hooks. No project
 // script or shell is executed. No batch/path selection for branch retirement.
-if (["finish", "check-commit"].includes(process.argv[2])) {
-  const result = spawnSync("python3", ["-I", "-B", path.join(packageRoot, "src/git-workflow/guard.py"),
-    ...process.argv.slice(2)], { stdio: "inherit" });
+if (["finish", "check-commit", "artifacts"].includes(process.argv[2])) {
+  const artifacts = process.argv[2] === "artifacts";
+  const result = spawnSync("python3", ["-I", "-B", path.join(packageRoot, artifacts ? "cli/src/artifacts.py" : "src/git-workflow/guard.py"),
+    ...process.argv.slice(artifacts ? 3 : 2)], { stdio: "inherit" });
   if (result.error) console.error("[autocoding] Git policy commands require Python 3.9+");
   process.exit(result.status ?? 1);
 }
@@ -432,6 +433,7 @@ function help() {
   autocoding doctor [--projects PATH[,PATH...]] [--json]
   autocoding guard-sync [--dest PATH] [--dry-run] [--json]
   autocoding check-commit [REV]                     (read-only; defaults to HEAD)
+  autocoding artifacts [--scratch FILE | --visual ABS_FILE]... [--archive PLAN]  (default: preview)
   autocoding finish [--remote] [--apply FULL_TIP]   (current task worktree only; default: preview)
 
 Changed or unowned managed files block replacement. Migrate project facts first,

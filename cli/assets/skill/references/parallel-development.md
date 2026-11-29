@@ -53,7 +53,35 @@ clean and unused. For authorized remote delivery without a required MR/queue,
 the shared checkout. Respect existing hooks and pipeline triggers. If a shared
 checkout is busy, leave it intact and report which ref contains the result.
 
-## Retire this task's branches
+## Retire this task's outputs, runtime and branches
+
+At handoff, separate the deliverables and evidence people still use from the
+scratch work this task created. Keep final visualizations, shared/linked
+previews, screenshots used for acceptance, project documents and required
+backups accessible. If a deliverable is inside a temporary worktree, preserve
+it in the approved durable location and verify the new path before retiring the
+worktree. Never classify a file by age, extension, or a shared directory alone.
+
+For disposable screenshots, traces, scratch logs, downloads or generated previews,
+`autocoding artifacts` in this task's linked worktree previews the boundaries.
+Select exact files with repeatable `--scratch FILE` (relative to
+`.local/<branch-topic>/`) or `--visual ABS_FILE` (inside this chat's dated
+Codex visualization folder). Review the selected paths; only if this task owns
+them, no viewer/handoff still needs them, and local `dev` contains the tip,
+repeat with `--archive PLAN` from that preview. Changed contents invalidate the
+plan. Files move into a private clone-local recovery folder; the receipt maps
+numbered files to original paths. Restore only to a verified, unoccupied
+destination. No time-based purge. Missing chat identity, unfamiliar host layout
+or an unverified owner means leave the files alone. Do not remove the host's
+chat/date/root folders; siblings may belong to another task or conversation.
+
+Release other **task-owned** resources as applicable: stop the exact preview
+server/container started here (verify process identity, not just the port);
+remove/archive known disposable tool outputs at project-approved paths and
+remove empty task directories with `rmdir`. Keep shared caches, data volumes,
+credentials, running jobs and other chats' worktrees untouched. Do not mass
+kill processes, prune Docker/Git, or recursively clear project or Codex roots.
+No resource ledger is required for tasks that create none.
 
 When delivery is complete, clean up the task-owned worktree and local branch;
 if this task published a temporary remote branch, retire that exact branch too

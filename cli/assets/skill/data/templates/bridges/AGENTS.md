@@ -1,4 +1,4 @@
-<!-- auto-coding-skill:managed-agents:start version=5.3.0 -->
+<!-- auto-coding-skill:managed-agents:start version=5.4.0 -->
 # Working in this project
 
 Before writing files or operating an environment, use the applicable constraints
@@ -17,7 +17,10 @@ verified merged local/remote branches. For the exact rules and safe cleanup see
 [parallel development](.agents/skills/auto-coding-skill/references/parallel-development.md).
 Read-only work needs no branch.
 
-Choose tools, reasoning and delegation to fit the task. Verify changed behavior
+Codex leads. For an independently useful, shareable subtask, the installed
+[optional agy helper](.agents/skills/auto-coding-skill/references/optional-agy.md)
+may use available Gemini quota; otherwise stay in Codex. Do not run tasks twice.
+Verify changed behavior
 in proportion to risk and honor project-required checks. Diagnosis does not
 authorize changes. Report what actually finished: local integration, push, CI,
 deployment and user acceptance are distinct. Do not trigger duplicate pipelines

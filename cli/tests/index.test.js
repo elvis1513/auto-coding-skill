@@ -43,7 +43,8 @@ try {
   const a = project("current");
   run(["init"], a);
   for (const relative of [
-    `${skillPath}/SKILL.md`, "AGENTS.md", "docs/ENVIRONMENT.md", "docs/PROJECT.md",
+    `${skillPath}/SKILL.md`, `${skillPath}/scripts/agy.py`, `${skillPath}/references/optional-agy.md`,
+    "AGENTS.md", "docs/ENVIRONMENT.md", "docs/PROJECT.md",
     "docs/architecture/.gitkeep", "docs/design/.gitkeep", "docs/interfaces/.gitkeep",
     "docs/deployment/.gitkeep", "docs/product/.gitkeep",
   ]) assert.ok(present(a, relative), `missing ${relative}`);

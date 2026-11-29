@@ -1,6 +1,6 @@
 {
   "name": "@elvis1513/auto-coding-skill",
-  "version": "5.3.0",
+  "version": "5.4.0",
   "description": "Lightweight engineering guidance and a managed installer that preserves project-owned documentation.",
   "type": "module",
   "bin": {
@@ -23,7 +23,8 @@
     "check:assets": "node cli/src/sync-assets.js --check",
     "sync-assets": "node cli/src/sync-assets.js",
     "test:guard": "python3 -B src/git-workflow/test_guard.py -q && python3 -B cli/tests/artifacts_test.py -q",
-    "release:check": "npm run check:assets && npm run test:src && npm run test && npm run test:guard && npm run check:package"
+    "test:agy": "python3 -I -B cli/tests/agy_test.py -q",
+    "release:check": "npm run check:assets && npm run test:src && npm run test && npm run test:guard && npm run test:agy && npm run check:package"
   },
   "license": "MIT",
   "publishConfig": {

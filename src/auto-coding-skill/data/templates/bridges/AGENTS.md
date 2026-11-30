@@ -1,4 +1,4 @@
-<!-- auto-coding-skill:managed-agents:start version=5.5.0 -->
+<!-- auto-coding-skill:managed-agents:start version=5.6.0 -->
 # Working in this project
 
 Before writing files or operating an environment, use the applicable constraints
@@ -17,10 +17,11 @@ verified merged local/remote branches. For the exact rules and safe cleanup see
 [parallel development](.agents/skills/auto-coding-skill/references/parallel-development.md).
 Read-only work needs no branch.
 
-Codex leads. Before drafting a shareable, independently verifiable deliverable,
-prefer [agy](.agents/skills/auto-coding-skill/references/optional-agy.md) when
-it saves Codex work and included quota is available. Select the model and effort
-for the task; validate rather than duplicate. Otherwise continue in Codex.
+The agent the user opened owns development, verification and authorized delivery.
+In Antigravity (agy), work here: no Codex, child agy, or delegation helper/probe.
+In Codex, before drafting suitable shareable work, prefer [one agy delegation](.agents/skills/auto-coding-skill/references/optional-agy.md)
+with included quota, using a task-matched model and effort. Verify, don't
+duplicate; if unavailable, finish here. An unclear host stays local.
 Verify changed behavior in proportion to risk and honor project-required checks. Diagnosis does not
 authorize changes. Report what actually finished: local integration, push, CI,
 deployment and user acceptance are distinct. Do not trigger duplicate pipelines

@@ -1,5 +1,6 @@
-"""Optional, one-way text worker. Never launches Codex or loads a project into agy."""
+"""One-way text worker for a Codex caller. A fallback returns to it; no host is launched on fallback."""
 import argparse
+from contextlib import contextmanager
 import hashlib
 import json
 import os
@@ -12,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import uuid
 
 
 class LocalOnly(Exception):
@@ -144,7 +146,7 @@ def session_env():
     keys = ("PATH", "HOME", "USER", "LOGNAME", "USERPROFILE", "SYSTEMROOT", "WINDIR", "LOCALAPPDATA",
             "APPDATA", "TEMP", "TMP", "TMPDIR", "LANG", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY")
     env = {k: v for k, v in os.environ.items() if k.upper() in keys}
-    return {**env, "NO_COLOR": "1", "AGY_CLI_DISABLE_AUTO_UPDATE": "true"}
+    return {**env, "NO_COLOR": "1", "AGY_CLI_DISABLE_AUTO_UPDATE": "true", "AUTOCODING_AGY_WORKER": "1"}
 
 
 def empty_project(home):
@@ -160,14 +162,45 @@ def empty_project(home):
     return file
 
 
-def isolation(binary, work):
+@contextmanager
+def worker_project():
+    """Only a real dispatch needs a project. Never open or modify the user's default on macOS."""
+    home = Path.home().resolve()
+    if sys.platform != "darwin":
+        empty_project(home)
+        yield None
+        return
+    parent = home / ".gemini/config/projects"
+    if parent.resolve() != parent or not parent.is_dir():
+        raise LocalOnly("project-store-not-isolated")
+    s = parent.stat()
+    if s.st_uid != os.getuid() or s.st_mode & 0o022:
+        raise LocalOnly("project-store-not-isolated")
+    ident = str(uuid.uuid4())
+    file = parent / (ident + ".json")
+    payload = json.dumps({"id": ident, "name": "Autocoding worker", "projectResources": {}}).encode()
+    # Publish a complete record exclusively; never replace a user's file. Keep
+    # an inode handle so even an identical replacement is not ours to remove.
+    with tempfile.NamedTemporaryFile(dir=parent, prefix=".autocoding-", suffix=".tmp") as record:
+        record.write(payload); record.flush()
+        os.link(record.name, file)
+        try:
+            yield file
+        finally:
+            try:
+                record.seek(0)
+                if os.path.samestat(os.fstat(record.fileno()), file.lstat()) and record.read(len(payload)+1) == payload:
+                    file.unlink()
+            except FileNotFoundError: pass
+
+
+def isolation(binary, work, project=None):
     home = Path.home().resolve()
     if home == work or home in work.parents and sys.platform == "darwin":
         raise LocalOnly("workspace-not-isolated")
     for p in (work, *work.parents):
         if any((p / mark).exists() for mark in (".git", ".agents", "AGENTS.md", "GEMINI.md")):
             raise LocalOnly("workspace-not-isolated")
-    default = empty_project(home)
     if sys.platform == "darwin":
         if not Path("/usr/bin/sandbox-exec").is_file():
             raise LocalOnly("isolation-unavailable")
@@ -176,8 +209,10 @@ def isolation(binary, work):
         lit = lambda p: json.dumps(str(p), ensure_ascii=False)
         cli = home / ".gemini/antigravity-cli"
         policy = ["(version 1)(allow default)", f"(deny file-read-data file-write* (subpath {lit(home)}))",
-                  f"(allow file-read-data (literal {lit(binary)}) (literal {lit(default)}))",
+                  f"(allow file-read-data (literal {lit(binary)}))",
                   f"(allow file-read-data file-write* (subpath {lit(cli)}))"]
+        if project is not None:
+            policy.append(f"(allow file-read-data (literal {lit(project)}))")
         for p in (".gemini/oauth_creds.json", ".gemini/google_accounts.json", ".gemini/installation_id",
                   ".gemini/antigravity/antigravity_state.pbtxt", "Library/Keychains", ".cache/antigravity"):
             policy.append(f"(allow file-read-data (subpath {lit(home / p)}))")
@@ -191,6 +226,7 @@ def isolation(binary, work):
                 break
         return ["/usr/bin/sandbox-exec", "-p", "".join(policy)]
     # On other hosts use the CLI's native strict tool policy only with a clean profile.
+    empty_project(home)
     # Never remove a person's hooks/rules to manufacture an eligible environment.
     for name in (".gemini/.env", ".gemini/GEMINI.md", ".gemini/AGENTS.md", ".gemini/config/GEMINI.md",
                  ".gemini/config/AGENTS.md", ".gemini/config/rules", ".gemini/config/hooks.json",
@@ -242,6 +278,10 @@ def answer(events):
 
 
 def route(prompt, probe=False, model=None, effort=None):
+    # Deny recursion inside our own worker, including catalog or quota probes.
+    # Absence is not proof of host identity; the directly invoked host owns routing.
+    if os.environ.get("AUTOCODING_AGY_WORKER") == "1":
+        raise LocalOnly("nested-worker")
     binary = trusted_binary()
     if not probe and (not prompt.strip() or len(prompt.encode()) > MAX_INPUT or SECRET.search(prompt)):
         raise LocalOnly("input-not-shareable")
@@ -286,19 +326,22 @@ def route(prompt, probe=False, model=None, effort=None):
         # Recheck the shared entitlement after selection, immediately before sending any material.
         available = remaining()
         attempt = {"model": model, "effort": effort, "dispatched": True}
-        request = {"event": "user", "message": {"content": "Use only the supplied text. Do not use tools or other agents. "
+        request = {"event": "user", "message": {"content": "You are a text-only worker for an existing task. "
+                    "Use only the supplied text. Do not use tools, start Codex or agy, or delegate. "
                     "Return the requested deliverable directly.\n\n" + prompt}}
-        empty_project(Path.home().resolve())
         start = time.monotonic()
-        try:
-            raw = call([*cmd, *flags, "--disable-slash-commands", "--input-format", "stream-json",
-                        "--output-format", "stream-json", "--print-timeout", "90s"], work, env,
-                       (json.dumps(request, ensure_ascii=False) + "\n").encode(), 100)
-            parsed = answer(raw)
-        except (LocalOnly, OSError, ValueError, TypeError, AttributeError, KeyError) as exc:
-            error = exc if isinstance(exc, LocalOnly) else LocalOnly("invalid-or-unconfirmed-result")
-            error.attempt = {**attempt, "elapsed_ms": int((time.monotonic()-start)*1000)}
-            raise error
+        with worker_project() as project:
+            send = cmd if project is None else [
+                *isolation(binary, work, project), str(binary), "--project", project.stem, *cmd[len(client):]]
+            try:
+                raw = call([*send, *flags, "--disable-slash-commands", "--input-format", "stream-json",
+                            "--output-format", "stream-json", "--print-timeout", "90s"], work, env,
+                           (json.dumps(request, ensure_ascii=False) + "\n").encode(), 100)
+                parsed = answer(raw)
+            except (LocalOnly, OSError, ValueError, TypeError, AttributeError, KeyError) as exc:
+                error = exc if isinstance(exc, LocalOnly) else LocalOnly("invalid-or-unconfirmed-result")
+                error.attempt = {**attempt, "elapsed_ms": int((time.monotonic()-start)*1000)}
+                raise error
         return {"route": "agy", **attempt, "quota": available, "elapsed_ms": int((time.monotonic()-start)*1000), **parsed}
 
 

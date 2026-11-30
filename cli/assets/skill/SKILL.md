@@ -1,6 +1,6 @@
 ---
 name: auto-coding-skill
-description: Use in opted-in projects for project context, task-matched Gemini-first assistance under Codex control, or safe updates to managed guidance.
+description: Use in opted-in projects for development and delivery in the current agent, optional Gemini assistance from Codex, or safe updates to managed guidance.
 ---
 
 # Auto Coding Skill
@@ -21,9 +21,18 @@ review and migrate project facts before explicitly replacing it with a private
 external backup. Existing project documents are never overwritten by init/sync.
 `autocoding doctor` is an optional read-only diagnostic, not a development step.
 
-Codex owns delivery. Before drafting a shareable, independently checkable result
-that would save meaningful Codex work, prefer [agy](references/optional-agy.md)
-as its first producer when included Gemini quota is available. Choose one live
-model and thinking effort for this task. Validate its result locally; do not
-produce a second draft for comparison. Keep trivial, private or privileged work
-here. If agy is unavailable, out of quota or unsuccessful, continue in this chat.
+The agent the user opened owns development, verification and authorized delivery.
+Use the actual session, not the model name, installed executables, branch prefix
+or an inherited environment variable, to decide what to do:
+
+- **Antigravity (agy) directly:** work in this session with its selected model
+  and native tools. Do not invoke Codex, start another agy, or run the delegation
+  helper (even to probe). If quota blocks progress, report what remains here.
+- **Codex directly:** before drafting a shareable, independently checkable result
+  that saves meaningful work, prefer [one agy delegation](references/optional-agy.md)
+  when included quota permits. Select model and effort for the task; verify the
+  candidate instead of drafting it again. If unavailable or unsuccessful, finish
+  the remaining work in this Codex session.
+
+Other or unclear host: stay in the current session. Both direct hosts use the
+same project permissions, task branch, linked worktree and delivery checks.

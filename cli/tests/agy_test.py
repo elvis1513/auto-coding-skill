@@ -1,5 +1,6 @@
 """Hermetic coverage: the test suite never invokes a real provider or reads a login."""
 import importlib.util
+from contextlib import nullcontext
 import json
 import os
 from pathlib import Path
@@ -34,6 +35,7 @@ class Routing(unittest.TestCase):
         self.hints.get.side_effect = lambda name, _: replies.get("cache",{}).get(name)
         def invoke(argv, where, env, data=None, timeout=None):
             self.assertTrue(Path(where).is_dir()); self.assertNotEqual(Path(where),Path.cwd())
+            self.assertEqual(env["AUTOCODING_AGY_WORKER"],"1")
             for key in ("SSH_AUTH_SOCK","GEMINI_API_KEY","OPENAI_API_KEY","CODEX_THREAD_ID"):
                 self.assertNotIn(key,env)
             self.calls.append((argv,data))
@@ -55,10 +57,19 @@ class Routing(unittest.TestCase):
             if command=="/effort":return replies.get("levels",effort_reply())
             self.fail("unexpected command "+command)
         with patch.object(a.shutil,"which",return_value="/fixture/agy"), patch.object(a,"isolation",return_value=[]), \
-             patch.object(a,"empty_project"), patch.object(a,"Hints",return_value=self.hints), patch.object(a,"call",side_effect=invoke):
+             patch.object(a,"empty_project"), patch.object(a,"worker_project",return_value=nullcontext(Path("/fixture/unique.json"))) as project, \
+             patch.object(a,"Hints",return_value=self.hints), patch.object(a,"call",side_effect=invoke):
+            self.project=project
             return a.route(prompt,probe,model,effort)
 
-    def no_payload(self):self.assertFalse(any(data for _,data in self.calls))
+    def no_payload(self):
+        self.assertFalse(any(data for _,data in self.calls)); self.project.assert_not_called()
+
+    def test_worker_cannot_reenter_even_to_probe(self):
+        with patch.dict(os.environ,{"AUTOCODING_AGY_WORKER":"1"}), patch.object(a,"trusted_binary") as lookup:
+            for probe in (True, False):
+                with self.assertRaisesRegex(a.LocalOnly,"nested-worker"):a.route("public",probe,MODEL,LEVEL)
+            lookup.assert_not_called()
 
     def test_unavailable_windows_never_send_even_when_a_partner_has_quota(self):
         for q in (QUOTA.replace("98%","0%"),QUOTA.replace("50%","0%"),QUOTA.splitlines()[0],
@@ -126,6 +137,7 @@ class Routing(unittest.TestCase):
             r=self.route_with()
         self.assertEqual(r["answer"],"fixture");self.assertEqual(r["usage"],{"input_tokens":17,"output_tokens":4})
         [(cmd,body)]=[(cmd,data) for cmd,data in self.calls if data]
+        self.project.assert_called_once();self.assertEqual(cmd[cmd.index("--project")+1],"unique")
         self.assertIn("synthetic task",json.loads(body)["message"]["content"]);self.assertIn("--disable-slash-commands",cmd)
         self.assertIn("--sandbox",cmd)
         self.assertTrue(all(f not in cmd for f in ("--continue","--remote-agent","--add-dir","--dangerously-skip-permissions")))
@@ -180,6 +192,35 @@ class Routing(unittest.TestCase):
                 a.trusted_binary()
 
     @unittest.skipUnless(sys.platform=="darwin","requires macOS sandbox")
+    def test_absent_project_stays_masked_if_another_session_creates_it(self):
+        import subprocess
+        with tempfile.TemporaryDirectory() as d:
+            base=Path(d).resolve();h=base/"profile";wk=base/"empty";wk.mkdir()
+            default=h/".gemini/config/projects/default-cli-project.json";default.parent.mkdir(parents=True)
+            with patch.object(Path,"home",return_value=h):cmd=a.isolation(Path("/bin/cat"),wk)
+            default.write_text('{"projectResources":["other session"]}')
+            r=subprocess.run(cmd+["/bin/cat",str(default)],capture_output=True)
+            self.assertNotEqual(r.returncode,0);self.assertFalse(r.stdout)
+
+    @unittest.skipUnless(sys.platform=="darwin","requires macOS project isolation")
+    def test_private_project_is_exclusive_and_only_unchanged_own_records_retire(self):
+        with tempfile.TemporaryDirectory() as d, patch.object(Path,"home",return_value=Path(d).resolve()):
+            root=Path.home()/".gemini/config/projects";root.mkdir(parents=True)
+            default=root/"default-cli-project.json";default.write_text("another session")
+            with a.worker_project() as p:
+                self.assertEqual(json.loads(p.read_bytes())["projectResources"],{});self.assertEqual(p.stat().st_mode & 0o777,0o600)
+                with a.worker_project() as other:self.assertNotEqual(p,other);self.assertTrue(p.exists())
+                self.assertFalse(other.exists())
+            self.assertFalse(p.exists());self.assertEqual(default.read_text(),"another session")
+            with self.assertRaises(ValueError):
+                with a.worker_project() as failed:raise ValueError("test")
+            self.assertFalse(failed.exists())
+            with a.worker_project() as changed:changed.write_text("adopted by another session")
+            with a.worker_project() as replaced:
+                contents=replaced.read_bytes();replaced.unlink();replaced.write_bytes(contents)
+            self.assertTrue(changed.exists());self.assertTrue(replaced.exists())
+
+    @unittest.skipUnless(sys.platform=="darwin","requires macOS sandbox")
     def test_outer_sandbox_blocks_a_real_synthetic_home_rule(self):
         import subprocess
         with tempfile.TemporaryDirectory() as d:
@@ -187,9 +228,11 @@ class Routing(unittest.TestCase):
             f=h/".gemini/config/projects/default-cli-project.json";f.parent.mkdir(parents=True)
             f.write_text('{"id":"default-cli-project","name":"CLI Project","projectResources":{}}')
             rule=h/".gemini/GEMINI.md";rule.write_text("synthetic marker")
-            with patch.object(Path,"home",return_value=h):cmd=a.isolation(Path("/bin/cat"),wk)
-            self.assertNotEqual(subprocess.run(cmd+["/bin/cat",str(rule)],capture_output=True).returncode,0)
-            self.assertEqual(subprocess.run(cmd+["/bin/cat",str(f)],capture_output=True).returncode,0)
+            with patch.object(Path,"home",return_value=h),a.worker_project() as project:
+                cmd=a.isolation(Path("/bin/cat"),wk,project)
+                for masked in (rule,f):
+                    self.assertNotEqual(subprocess.run(cmd+["/bin/cat",str(masked)],capture_output=True).returncode,0)
+                self.assertEqual(subprocess.run(cmd+["/bin/cat",str(project)],capture_output=True).returncode,0)
 
 
 if __name__=="__main__": unittest.main()

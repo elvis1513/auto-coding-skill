@@ -1,10 +1,10 @@
 {
   "schema_version": 2,
-  "skill_version": "5.5.0",
+  "skill_version": "5.6.0",
   "asset_files": [
     {
       "path": "SKILL.md",
-      "sha256": "a844377a633e02844b150830ab3d1dbc5f9218b385f845503e4c0edcac323712"
+      "sha256": "71555af45bd03ce89dd8e11bdea27f4acef5e29acabc569ab42ed6eb6fabd58e"
     },
     {
       "path": "data/templates/ENVIRONMENT.md",
@@ -20,7 +20,7 @@
     },
     {
       "path": "data/templates/bridges/AGENTS.md",
-      "sha256": "6678f3b953c8e4d3bd2194d97b4af5fbb4e33bb66a1643309d5d45252dc88de4"
+      "sha256": "65b71b099db003957de0e0b1ad7205eecac55725e453b47bafd81ca691fa3bd2"
     },
     {
       "path": "data/templates/deployment/.gitkeep",
@@ -40,15 +40,15 @@
     },
     {
       "path": "references/optional-agy.md",
-      "sha256": "7d2f160a21846ab64783b11508b9f8ed3d2bf6afee9175c083349024b9b7695d"
+      "sha256": "808532c74341e32802c5773afc318f86e3bdf86469e276ca91d6855ac245b12b"
     },
     {
       "path": "references/parallel-development.md",
-      "sha256": "b655ea066ba3d1a60053187999e39e4a99808103985433000cae569d44309e9e"
+      "sha256": "edbb0db94e103fa811d694471ed478920dd65079af4e7533a5ba51b581b438cc"
     },
     {
       "path": "scripts/agy.py",
-      "sha256": "4bdbf2494b0582ec0e88d1bfd54f41c575d57693b0f8ff54048be1fbad68faaa"
+      "sha256": "61ad46e3f37677ffc91dadb9fb6df2d6d10b5034e6ab0a0aa60c3198a0a64c57"
     }
   ]
 }

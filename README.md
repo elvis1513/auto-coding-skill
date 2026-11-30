@@ -11,11 +11,13 @@ fixed agent profiles or Gate runtime. Repository changes use task-owned
 `dev`; read-only questions do not need a branch. Development stays parallel,
 while integration resolves conflicts against current `dev` without force pushes.
 
-Codex leads delivery and prefers the installed Antigravity CLI as the first
-producer of suitable, shareable work using included Gemini quota. Codex selects
-one live model and effort for the task, then verifies the result. No second draft,
-always-on worker, or automatic paid fallback; if unavailable, Codex continues.
-See [agy routing](cli/assets/skill/references/optional-agy.md).
+One installation serves both entry points. Open the project in Antigravity
+(agy) to develop, verify and deliver directly in that session, without Codex or
+a second agy. Open it in Codex to prefer a single [agy delegation](cli/assets/skill/references/optional-agy.md)
+for suitable, shareable work under included Gemini quota. Codex chooses a live
+model and effort for the task and verifies the result rather than duplicating
+it. If delegation is unavailable, Codex continues. Both use the same branch,
+worktree, project-specific permissions and delivery checks.
 
 ## Install
 

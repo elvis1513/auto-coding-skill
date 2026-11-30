@@ -14,7 +14,8 @@ its base and attach a unique task branch there; no second worktree is needed.
 If starting in the primary checkout, create a separate linked worktree from
 current `dev` (normally fetched `origin/dev`). If the base cannot be refreshed,
 say which revision was used. Never repurpose a dirty or unowned workspace.
-Run edits and tests in the selected worktree. Devices, databases, ports and
+The `codex/` branch prefix is a repository convention for both direct hosts,
+not a request to launch Codex. Run edits and tests in the selected worktree. Devices, databases, ports and
 deployments are still shared; worktree isolation does not grant access to them.
 
 ## Attribute and describe the change
@@ -72,7 +73,9 @@ repeat with `--archive PLAN` from that preview. Changed contents invalidate the
 plan. Files move into a private clone-local recovery folder; the receipt maps
 numbered files to original paths. Restore only to a verified, unoccupied
 destination. No time-based purge. Missing chat identity, unfamiliar host layout
-or an unverified owner means leave the files alone. Do not remove the host's
+or an unverified owner means leave the files alone. A direct agy session uses
+its task scratch path; never synthesize a Codex chat ID to archive visuals.
+Do not remove the host's
 chat/date/root folders; siblings may belong to another task or conversation.
 
 Release other **task-owned** resources as applicable: stop the exact preview
@@ -86,7 +89,9 @@ No resource ledger is required for tasks that create none.
 When delivery is complete, clean up the task-owned worktree and local branch;
 if this task published a temporary remote branch, retire that exact branch too
 when remote delivery/cleanup is authorized. Never publish a branch just to delete
-it. Check that no open MR, handoff, other chat or person still needs it. Preserve
+it. Check that no open MR, handoff, other chat or person still needs it.
+Consider both Codex and agy sessions; absence from one host's list is not proof
+of inactivity. If ownership is unclear, leave the workspace intact. Preserve
 artifacts (including ignored files). A closed MR, squash or cherry-pick alone
 does not prove the original tip was integrated: retain it for explicit review.
 

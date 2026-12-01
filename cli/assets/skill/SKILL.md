@@ -22,6 +22,10 @@ review and migrate project facts before explicitly replacing it with a private
 external backup. Existing project documents are never overwritten by init/sync.
 `autocoding doctor` is an optional read-only diagnostic, not a development step.
 
+When changing a Jenkinsfile or its stage table, use the
+[Jenkins stage guide](references/jenkins-stages.md) to keep display changes
+separate from execution, dependencies and release gates.
+
 The agent the user opened owns development, verification and authorized delivery.
 Use the actual session, not the model name, installed executables, branch prefix
 or an inherited environment variable, to decide what to do:

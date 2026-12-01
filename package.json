@@ -1,6 +1,6 @@
 {
   "name": "@elvis1513/auto-coding-skill",
-  "version": "5.6.1",
+  "version": "5.7.0",
   "description": "Lightweight engineering guidance and a managed installer that preserves project-owned documentation.",
   "type": "module",
   "bin": {

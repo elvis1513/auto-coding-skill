@@ -96,8 +96,54 @@ function checkEnvironmentUpgrade() {
   }
 }
 
+// The pipeline reference is managed; existing pipelines and views are never scaffolding.
+function checkJenkinsOwnership() {
+  const guide = "references/jenkins-stages.md";
+  const canonical = read(root, "src/auto-coding-skill/" + guide);
+  const independent = [
+    "pipeline { agent any; stages { stage('build group') { failFast true; parallel {",
+    "  stage('server') { steps { echo 'server' } }",
+    "  stage('portal') { steps { echo 'portal' } }",
+    "} } } }",
+  ].join("\n");
+  const gated = [
+    "pipeline { agent any; parameters { booleanParam(name: 'CONFIG_ONLY', defaultValue: false) }; stages {",
+    "  stage('sync') { steps { lock(resource: 'config') { script {",
+    "    if (params.CONFIG_ONLY) { echo 'validate backup' }; echo 'sync'",
+    "  } } } }",
+    "  stage('deploy') { steps { echo 'apply config' } }",
+    "  stage('check') { steps { echo 'check deployment' } }",
+    "  stage('client') { when { expression { !params.CONFIG_ONLY } }; steps { echo 'build and publish' } }",
+    "}; post { aborted { echo 'archive diagnostic' }; always { echo 'cleanup' } } }",
+  ].join("\r\n");
+  for (const [name, pipeline] of [["independent", independent], ["gated", gated], ["without-jenkins", null]]) {
+    const clone = project("pipeline-" + name);
+    const owned = { "docs/PROJECT.md": "# " + name + "\r\n" };
+    if (pipeline) Object.assign(owned, { Jenkinsfile: pipeline, "ci/view.json": JSON.stringify({ name }) });
+    for (const [file, bytes] of Object.entries(owned)) write(clone, file, bytes);
+    run(["init"], clone);
+    const installedGuide = path.join(clone, skillPath, guide);
+    // Simulate a previous install without this reference; an upgrade must add it.
+    fs.unlinkSync(installedGuide);
+    manifest(clone, old => { old.entries = old.entries.filter(entry => entry.path !== skillPath + "/" + guide); });
+    run(["sync", "--projects", clone, "--dry-run"]);
+    assert.ok(!fs.existsSync(installedGuide), "dry-run wrote the missing guide");
+    run(["sync", "--projects", clone]);
+    const entry = read(clone, skillPath + "/SKILL.md");
+    const links = [...entry.matchAll(/\[[^\]]+\]\(([^ )#]+)\)/g)].map(m => m[1]);
+    assert.ok(links.includes(guide), "installed skill must route to its owned pipeline guide");
+    assert.equal(fs.readFileSync(installedGuide, "utf8"), canonical);
+    for (const [file, bytes] of Object.entries(owned)) {
+      assert.deepEqual(fs.readFileSync(path.join(clone, file)), Buffer.from(bytes), file + " must stay project-owned");
+    }
+    if (!pipeline) assert.ok(!present(clone, "Jenkinsfile") && !present(clone, "ci"));
+    assert.equal(status(clone).current, true);
+  }
+}
+
 try {
   checkEnvironmentUpgrade();
+  checkJenkinsOwnership();
   const a = project("current");
   run(["init"], a);
   for (const relative of [
@@ -335,7 +381,7 @@ try {
   assert.equal(ownStatus.mode, "source");
   assert.equal(ownStatus.ok, true);
   run(["--help"]);
-  console.log("CLI regressions passed: install, environment lookup upgrade, conflict preflight, private backups, batch protection, dry-run, preservation, freshness, legacy migration, unsafe paths, source discovery");
+  console.log("CLI regressions passed: install, environment lookup upgrade, pipeline guide and ownership, conflict preflight, private backups, batch protection, dry-run, preservation, freshness, legacy migration, unsafe paths, source discovery");
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
 }

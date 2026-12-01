@@ -1,10 +1,10 @@
 {
   "schema_version": 2,
-  "skill_version": "5.6.1",
+  "skill_version": "5.7.0",
   "asset_files": [
     {
       "path": "SKILL.md",
-      "sha256": "2e865f74a75c7b4a36bde053e00990974cf09a45257f42d8ee5ad50eb31819f8"
+      "sha256": "e91733301c7326c708dd913009fe140ef4111dd5862ccbd011b13a3f6cf92148"
     },
     {
       "path": "data/templates/ENVIRONMENT.md",
@@ -20,7 +20,7 @@
     },
     {
       "path": "data/templates/bridges/AGENTS.md",
-      "sha256": "49a4589490535fe53c20cd8c9bf2c2b5a5da92709fec0322f40e0e2738052228"
+      "sha256": "0f70ea1f5dede112c604d55e7e0e7583a933df9e6272c57afc82f9a5c89457f5"
     },
     {
       "path": "data/templates/deployment/.gitkeep",
@@ -37,6 +37,10 @@
     {
       "path": "data/templates/product/.gitkeep",
       "sha256": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b"
+    },
+    {
+      "path": "references/jenkins-stages.md",
+      "sha256": "a35161bcfae06d5155f48380ac496b17f4e3f1e20f1ae9659caf9c6fe0616dde"
     },
     {
       "path": "references/optional-agy.md",

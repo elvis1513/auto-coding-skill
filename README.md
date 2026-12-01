@@ -19,6 +19,11 @@ model and effort for the task and verifies the result rather than duplicating
 it. If delegation is unavailable, Codex continues. Both use the same branch,
 worktree, project-specific permissions and delivery checks.
 
+For Jenkinsfile and stage-table changes, the optional
+[Jenkins stage guide](cli/assets/skill/references/jenkins-stages.md) covers
+component visibility, dependency order and finalizers. Installing or upgrading
+the Skill does not create or edit a Jenkinsfile or a view.
+
 ## Install
 
 ```bash

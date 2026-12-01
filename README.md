@@ -39,11 +39,14 @@ docs/deployment/
 docs/product/
 ```
 
-`docs/ENVIRONMENT.md` is managed shared context and is refreshed on each
-`init`/`sync`. It records common endpoints and ports without empty project
-credential fields. `docs/PROJECT.md` is project-owned and never overwritten;
-use it for project-specific configuration and project-approved credential
-records.
+`docs/ENVIRONMENT.md` is a managed lookup guide, not a list of endpoints.
+Projects that rely on shared infrastructure should first link their approved
+inventory from `docs/PROJECT.md` (project memory or the relevant operating
+section). Keep project exceptions there and credentials in their approved
+channel. Projects without shared services need no inventory. If a link is
+missing, independent local work can continue; confirm the target before an
+environment-dependent action. Upgrading neither rewrites project documents
+nor changes Git remotes, registry settings or pipelines.
 
 The installed `.agents/skills/auto-coding-skill/` tree, `AGENTS.md`, and
 `docs/ENVIRONMENT.md` are managed and refreshed by later `init` or `sync` runs.

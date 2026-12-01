@@ -1,4 +1,4 @@
-<!-- auto-coding-skill:managed-agents:start version=5.6.0 -->
+<!-- auto-coding-skill:managed-agents:start version=5.6.1 -->
 # Working in this project
 
 Before writing files or operating an environment, use the applicable constraints

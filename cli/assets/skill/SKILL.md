@@ -9,9 +9,10 @@ The repository's `AGENTS.md` is the shared entry point. If its instructions and
 the applicable project context are already in this chat, use them; revisit when
 the checkout, constraints, or task scope changes.
 
-For a project fact, start at the relevant section of `docs/PROJECT.md` and
-follow its links. Shared endpoint and credential **lookup** guidance lives in
-`docs/ENVIRONMENT.md`; do not dump access records into tool or chat output.
+Find project facts in the relevant section of `docs/PROJECT.md`. For an
+environment-dependent action, follow that project's link to its approved
+inventory. `docs/ENVIRONMENT.md` explains lookup and missing-source handling;
+it contains no endpoints. Never dump access records into tool or chat output.
 
 For branch names, repository identity, Chinese commits, integration or cleanup
 of task worktrees, visualizations, temporary outputs and refs, see

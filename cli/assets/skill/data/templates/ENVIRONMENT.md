@@ -1,21 +1,15 @@
 <!-- auto-coding-skill:managed-environment -->
-# Shared Development Environment
+# Environment lookup
 
-This managed document is refreshed by `autocoding init` and `autocoding sync`.
-It contains only common endpoints, ports, and credential lookup guidance.
+Start at [PROJECT.md](PROJECT.md). For the requested environment and service,
+follow its project memory (项目长期记忆) or relevant operating section to the
+project-approved inventory. Use that source for current endpoints and protocols;
+keep only project-specific exceptions in the project document.
 
-## Shared services
+If the source is missing, inaccessible, or disagrees with the checkout, do not
+guess or borrow another project's settings. Continue independent local work;
+confirm only what the environment-dependent step needs. A Git SSH alias is not
+an HTTP or package registry address. Verify only when the task needs it.
 
-| Service | URL / host | Port | Credential lookup | Notes |
-| --- | --- | --- | --- | --- |
-| GitLab web | `http://192.168.20.7:8929` | 8929 | Local shared credential source | Source and merge-request UI |
-| GitLab SSH | `192.168.20.7` | 2224 | SSH key / agent | Git remote transport |
-| Nexus | `http://192.168.20.7:8081` | 8081 | Local shared credential source | Package and image repository |
-| Jenkins | `http://192.168.20.7:8080` | 8080 | Local shared credential source | Build and delivery UI |
-| Shared backend access | See `docs/PROJECT.md` | project-specific | Local project credential source | Endpoint belongs to the project |
-
-## Credential lookup
-
-Actual usernames and passwords are project-specific information. Read them from
-the credential records in `docs/PROJECT.md`; this managed environment document
-intentionally contains no blank or project-specific credential fields.
+Look up credentials through the project's approved channel, separately from the
+inventory. Do not copy secrets into documentation, tool output, chat or delegated work.

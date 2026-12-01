@@ -1,18 +1,18 @@
 {
   "schema_version": 2,
-  "skill_version": "5.6.0",
+  "skill_version": "5.6.1",
   "asset_files": [
     {
       "path": "SKILL.md",
-      "sha256": "71555af45bd03ce89dd8e11bdea27f4acef5e29acabc569ab42ed6eb6fabd58e"
+      "sha256": "2e865f74a75c7b4a36bde053e00990974cf09a45257f42d8ee5ad50eb31819f8"
     },
     {
       "path": "data/templates/ENVIRONMENT.md",
-      "sha256": "480b0f1095138fff10e066e06ee29b306c6fcf7e3722a798767f9dbc09e72017"
+      "sha256": "3b27be039f4f518865045cf6efc813e6c5534cb75e7120a3f9517236e1e45b9a"
     },
     {
       "path": "data/templates/PROJECT.md",
-      "sha256": "d25821d05037fde23d936306c63594c8bc0013c00d525dd2764d07ca398c7f37"
+      "sha256": "f43b779e7c9c33d968f09517f0fa33eaea0c21998affa85c8f1cc9dbcdb059de"
     },
     {
       "path": "data/templates/architecture/.gitkeep",
@@ -20,7 +20,7 @@
     },
     {
       "path": "data/templates/bridges/AGENTS.md",
-      "sha256": "65b71b099db003957de0e0b1ad7205eecac55725e453b47bafd81ca691fa3bd2"
+      "sha256": "49a4589490535fe53c20cd8c9bf2c2b5a5da92709fec0322f40e0e2738052228"
     },
     {
       "path": "data/templates/deployment/.gitkeep",

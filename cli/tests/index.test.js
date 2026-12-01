@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import fs from "node:fs";
+import { isIP } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
@@ -39,7 +40,64 @@ function manifest(directory, change) {
   write(directory, manifestPath, JSON.stringify(value));
 }
 
+// Applies to the distributed lookup card, not to project-owned inventories.
+function hasEndpoint(card) {
+  const authority = /(?:[a-z][\w+.-]*:)?\/\/|[\w.-]+@[\w.-]+:|\b[a-z][\w.-]*:\d{2,5}\b/i;
+  const host = /\b(?:[a-z0-9-]+\.)+[a-z]{2,}\b/gi;
+  return authority.test(card)
+    || (card.match(host) ?? []).some(name => !name.toLowerCase().endsWith(".md"))
+    || (card.match(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g) ?? []).some(token => isIP(token) === 4)
+    || (card.match(/[a-f\d:.]+/gi) ?? []).some(token => isIP(token.replace(/^[.]|[.]$/g, "")));
+}
+
+function checkEnvironmentUpgrade() {
+  for (const sample of ["[notes](PROJECT.md)", "项目长期记忆", "use the project's inventory"]) {
+    assert.equal(hasEndpoint(sample), false, sample);
+  }
+  for (const sample of ["192.0.2.18", "https://example.invalid", "//example.invalid/x",
+    "git@example.invalid:group/repo", "repo.example.invalid", "[2001:db8::7]:8443",
+    "::ffff:192.0.2.7", "192.0.2.18:8443", "builder:8443"]) {
+    assert.equal(hasEndpoint(sample), true, sample);
+  }
+  const card = "docs/ENVIRONMENT.md";
+  const installedCard = skillPath + "/data/templates/ENVIRONMENT.md";
+  const template = read(root, "src/auto-coding-skill/data/templates/ENVIRONMENT.md");
+  assert.equal(hasEndpoint(template), false, "public environment template must not contain site endpoints");
+  for (const [profile, section] of [["alpha", "项目长期记忆"], ["bravo", "Operations"]]) {
+    const dest = project("env-upgrade-" + profile);
+    run(["init"], dest);
+    assert.ok(read(dest, card) === template, "packaged guide differs from the canonical template");
+    const cardLinks = [...template.matchAll(/\[[^\]]+\]\(([^ )#]+)(?:#[^ )]*)?\)/g)].map(match => match[1]);
+    assert.ok(cardLinks.some(link => path.posix.normalize(path.posix.join("docs", link)) === "docs/PROJECT.md"
+      && present(dest, path.posix.join("docs", link))), "installed guide must link to the project-owned entry");
+    const topic = "deployment/" + profile + ".md";
+    const owned = "# Project\r\n## " + section + "\r\n[服务清单](" + topic + ")\r\n";
+    const privateNote = profile + "-fixture-only\r\nAccess through the project-approved channel.\r\n";
+    write(dest, "docs/PROJECT.md", owned);
+    write(dest, "docs/" + topic, privateNote);
+    const legacy = "<!-- auto-coding-skill:managed-environment -->\n# Shared services\nhttp://192.0.2.9:8080\n";
+    for (const relative of [card, installedCard]) write(dest, relative, legacy);
+    manifest(dest, old => {
+      old.skill_version = "5.6.0";
+      for (const relative of [card, installedCard]) old.entries.find(entry => entry.path === relative).sha256 = hash(legacy);
+    });
+    const before = read(dest, manifestPath);
+    for (const dry of [true, false]) {
+      const output = run(["sync", "--projects", dest, ...(dry ? ["--dry-run"] : []), "--json"]);
+      assert.ok(!output.includes(privateNote.trim().split("\r\n")[0]) && !output.includes("192.0.2.9"));
+      for (const relative of [card, installedCard]) {
+        assert.ok(read(dest, relative) === (dry ? legacy : template), "unexpected managed guide after sync/preview");
+      }
+      assert.deepEqual(fs.readFileSync(path.join(dest, "docs/PROJECT.md")), Buffer.from(owned));
+      assert.deepEqual(fs.readFileSync(path.join(dest, "docs", topic)), Buffer.from(privateNote));
+      if (dry) assert.equal(read(dest, manifestPath), before);
+    }
+    assert.equal(status(dest).current, true);
+  }
+}
+
 try {
+  checkEnvironmentUpgrade();
   const a = project("current");
   run(["init"], a);
   for (const relative of [
@@ -277,7 +335,7 @@ try {
   assert.equal(ownStatus.mode, "source");
   assert.equal(ownStatus.ok, true);
   run(["--help"]);
-  console.log("CLI regressions passed: install, conflict preflight, private backups, batch protection, dry-run, preservation, freshness, legacy migration, unsafe paths, source discovery");
+  console.log("CLI regressions passed: install, environment lookup upgrade, conflict preflight, private backups, batch protection, dry-run, preservation, freshness, legacy migration, unsafe paths, source discovery");
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
 }

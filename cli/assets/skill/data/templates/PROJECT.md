@@ -13,6 +13,11 @@ it into shared templates or public documentation.
 
 ## Topic and access index
 
+For shared services, link the inventory approved for this project from here or
+from its project memory (项目长期记忆). Note the applicable environment and any
+project-specific exceptions; do not copy a shared service table. If the project
+does not use shared infrastructure, no inventory link is needed.
+
 Link to maintained module, interface or deployment documents by topic. Keep
 history in its existing home, outside the default reading path. Record only the
 project-approved location for sensitive access information or its restricted

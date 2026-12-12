@@ -61,6 +61,16 @@ try {
   assert.equal(before.summary.compatible, 3);
   assert.equal(before.results.filter(r => r.upgrade.workspace_allowed).length, 1);
   assert.equal(before.results.filter(r => r.managed.integrity).length, 0);
+  const blocked = path.join(tmp, "blocked");
+  const collision = file(blocked, ".agents/skills/auto-coding-skill/references/jenkins-stages.md");
+  fs.mkdirSync(collision, { recursive: true });
+  for (const opts of [["--dry-run", "--json"], []]) {
+    run(first, ["sync", "--projects", [first, blocked].join(","), ...opts], 1);
+    assert.deepEqual(fs.readdirSync(first), []);
+    assert.deepEqual(fs.readdirSync(blocked), [".agents"]);
+    assert.deepEqual(fs.readdirSync(path.dirname(collision)), ["jenkins-stages.md"]);
+    assert.deepEqual(fs.readdirSync(collision), []);
+  }
   run(job, ["sync", "--projects", job]);
   assert.equal(execute(job, "git", ["diff", "--name-only"]).trim(), manifest);
   const stat = () => [manifest, "AGENTS.md", entry, ".agents/skills/auto-coding-skill/SKILL.md"].map(f => {

@@ -126,9 +126,12 @@ function newerVersion(installed) {
 function installSnapshot(root) {
   const skill = managedTarget(root, ".agents/skills/auto-coding-skill");
   const previous = readManifest(root);
-  const paths = new Set(["AGENTS.md", "docs/ENVIRONMENT.md", "docs/PROJECT.md", ".agents/managed-install.json"]);
+  // New package paths may collide with existing directories even when
+  // neither the old manifest nor the file walk contains that name.
+  const paths = new Set([".agents/managed-install.json", ...projectDocs.map(([, target]) => target),
+    ...expectedEntries().map(entry => entry.path)]);
   if (skill && exists(skill)) {
-    if (!fs.statSync(skill).isDirectory()) fail("installed skill path is not a directory");
+    if (!fs.statSync(skill).isDirectory()) reject("installed skill path is not a directory");
     for (const file of listFiles(skill)) paths.add(`.agents/skills/auto-coding-skill/${file}`);
   }
   for (const entry of [...(Array.isArray(previous?.entries) ? previous.entries : []), ...(Array.isArray(previous?.legacy_entries) ? previous.legacy_entries : [])]) {

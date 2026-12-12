@@ -19,6 +19,13 @@ send secrets, customer records, internal URLs, environment/access records, the
 repository or conversation history. Use a synthetic example or stay with Codex
 if safe extraction costs more than it saves. Installing this skill is not consent.
 
+Both share modes screen the brief locally before starting the CLI. Obvious
+private IPs and intranet addresses, credential-bearing URLs and common secret
+patterns return `input-not-shareable` without echoing the match. This is a
+backstop, not a privacy guarantee: it does not resolve DNS, recognize every
+private domain or decide whether customer data is safe. Review the brief first.
+Keep rejected work local; never use `approved` to bypass screening.
+
 ## Pick one model and effort for this deliverable
 
 From the installed skill directory, discover the account's direct Gemini models

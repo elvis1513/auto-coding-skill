@@ -95,6 +95,10 @@ of inactivity. If ownership is unclear, leave the workspace intact. Preserve
 artifacts (including ignored files). A closed MR, squash or cherry-pick alone
 does not prove the original tip was integrated: retain it for explicit review.
 
+When cleanup is unclear, `autocoding finish --explain` reports this clone's
+branches, ignored output categories and retention reasons without deleting files.
+Its default comparison is local; add `--remote` for a live ref check. Unknown
+ancestry or another session's ownership means preserve, never assume disposable.
 From the task worktree, `autocoding finish` previews local cleanup; add `--remote`
 to check the exact branch and live `origin/dev` at the push destination. The
 default never deletes anything. With ownership confirmed, repeat the same command

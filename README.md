@@ -69,11 +69,12 @@ autocoding init --dry-run --json
 autocoding sync --projects /path/project-a,/path/project-b
 autocoding status --projects . --json
 autocoding doctor --projects . --json
+autocoding doctor --fleet --projects /path/project-a,/path/project-b --json
+autocoding finish --explain
 ```
 
-These commands only install, preserve, and report documentation. They never run
-project tests, validation, Gates, reviews, builds, Jenkins jobs, deployment, or
-other external-system operations.
+These local commands do not start project tests, builds, Jenkins jobs or
+deployments. The optional live Git check below only queries remote refs.
 
 `status` checks both install-time integrity (`integrity`) and alignment with the
 running CLI's version and packaged assets (`current`). It also reports unexpected
@@ -86,6 +87,28 @@ engineering gate. Project-owned document contents are not inspected for drift.
 the selected worktree, and clone-local Git guard health. A primary checkout is
 normal for inspection, not a failed check. Profiles are reported by path and pin
 presence, not loaded, removed or printed. No project script is executed.
+
+### Optional fleet and worktree diagnostics
+
+Run `autocoding doctor --fleet` from a project or a parent of opted-in projects
+(one level, no symlinked children), or select paths with `--projects`. The
+JSON report distinguishes **installed integrity**, **compatibility with this
+CLI**, and **whether this checkout permits writes**. A previously edited file
+that already matches the new asset can be reconciled without forcing a backup.
+The command exits nonzero for an empty selection, a stale or unhealthy install,
+or a failed requested live check. Optional context findings are advisory:
+local entry/memory links, possible credential and HTTP reference counts, job
+layout, and distinct governance file hashes. Counts are hints, not evidence
+of valid credentials, broken external links or incorrect CI behavior. No
+document text is included; reports still identify repositories and branches.
+
+`autocoding finish --explain` diagnoses just the current clone, including
+unattached branches, ignored-file categories and missing ancestry. It cannot
+be combined with `--apply`. Neither command deletes, fetches or fast-forwards.
+Add `--remote` to either for a read-only check of the single origin push
+destination. A tracking ref may be stale. A remote tip missing locally has
+unknown ancestry, not proof of integration. These checks are optional and
+cannot determine who is still using a checkout.
 
 For clones **already opted into** the optional Git guard, its single source and
 hermetic tests are in `src/git-workflow/` in this package. In a task-owned
@@ -117,7 +140,13 @@ live remote `dev` and uses a lease on the exact temporary ref. Neither command i
 an installer, a batch cleanup or a CI gate. See the
 [delivery rules](src/auto-coding-skill/references/parallel-development.md).
 
-`init`/`sync` preflight every requested project before refreshing any of them.
+`init` takes one `--dest`; `sync` takes `--projects`. Incompatible target
+options fail rather than falling back to the current directory. Both commands
+preflight the whole batch. Existing managed Git checkouts require a linked
+`codex/<topic>` worktree for writes, even with `--replace-managed`. A primary
+checkout can still preview changes (`can_apply: false`). First-time setup and
+ordinary non-Git directories are supported. Newer installed releases are not
+downgraded. Unchanged files are left in place, including on repeated syncs.
 Modified or unowned files in the managed skill tree, `AGENTS.md`, or
 `docs/ENVIRONMENT.md` block replacement; their contents are not printed.
 `--dry-run --json` previews affected paths and conflicts without writing files.

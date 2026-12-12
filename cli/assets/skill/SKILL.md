@@ -20,7 +20,9 @@ of task worktrees, visualizations, temporary outputs and refs, see
 preview with `autocoding init --dry-run`. If managed content has diverged,
 review and migrate project facts before explicitly replacing it with a private
 external backup. Existing project documents are never overwritten by init/sync.
-`autocoding doctor` is an optional read-only diagnostic, not a development step.
+For an optional read-only comparison across projects, run `autocoding doctor
+--fleet` from their parent or supply `--projects PATHS`. Only add `--remote`
+to request live Git checks. Neither diagnostic is a development gate.
 
 When changing a Jenkinsfile or its stage table, use the
 [Jenkins stage guide](references/jenkins-stages.md) to keep display changes

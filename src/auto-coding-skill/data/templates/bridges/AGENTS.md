@@ -1,9 +1,10 @@
-<!-- auto-coding-skill:managed-agents:start version=5.7.0 -->
+<!-- auto-coding-skill:managed-agents:start version=5.8.0 -->
 # Working in this project
 
 Before writing files or operating an environment, use the applicable constraints
-and entry points in `docs/PROJECT.md`. Read the relevant section, not the whole
-file; reuse current context. Put temporary output in the project-approved
+and entry points in `docs/PROJECT.md`. On resuming work, use its project memory
+(项目长期记忆) if present and check current state. Read only relevant sections;
+reuse current context. Put temporary output in the project-approved
 location (normally `.local/<task>/`), including output from other tools.
 
 Develop changes on a task-owned `codex/<lowercase-kebab-topic>` branch in an independent linked

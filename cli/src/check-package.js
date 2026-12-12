@@ -31,6 +31,7 @@ const forbidden = files.filter(file =>
   /(^|\/)__pycache__(\/|$)/.test(file) || /\.py[cod]$/i.test(file),
 );
 if (["cli/assets/managed-install.json", "cli/src/diagnostics.js", "cli/src/artifacts.py", "src/git-workflow/guard.py",
+     "cli/src/fleet.js", "cli/src/fleet-context.js", "cli/src/worktree-report.js",
      "src/git-workflow/test_guard.py", "cli/assets/skill/scripts/agy.py",
      "cli/assets/skill/references/optional-agy.md", "cli/assets/skill/references/jenkins-stages.md"].some(file => !files.includes(file))) {
   process.stderr.write("A required manifest, CLI module or skill/guard asset is missing\n");

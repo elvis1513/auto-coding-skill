@@ -10,6 +10,11 @@ const manifestFile = path.join(root, "cli", "assets", "managed-install.json");
 const packageJson = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
 const checkOnly = process.argv.includes("--check");
 
+const bridge = fs.readFileSync(path.join(source, "data/templates/bridges/AGENTS.md"), "utf8");
+if (!bridge.startsWith(`<!-- auto-coding-skill:managed-agents:start version=${packageJson.version} -->`)) {
+  throw new Error("managed AGENTS version must match package.json");
+}
+
 function listFiles(directory, base = directory) {
   const files = [];
   for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {

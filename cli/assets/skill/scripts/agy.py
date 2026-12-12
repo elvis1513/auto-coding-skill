@@ -2,6 +2,7 @@
 import argparse
 from contextlib import contextmanager
 import hashlib
+import ipaddress
 import json
 import os
 from pathlib import Path
@@ -13,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from urllib.parse import unquote, urlsplit
 import uuid
 
 
@@ -30,9 +32,48 @@ PERMISSIONS["deny"] = [f"{k}(*)" for k in (
 SETTINGS = {"toolPermission": "strict", "permissions": PERMISSIONS, "useG1Credits": False,
             "modelProvider": "", "disableSlashCommands": False}
 MAX_INPUT = 24 * 1024
-SECRET = re.compile(r"-----BEGIN [^\n]*PRIVATE KEY-----|(?:authorization\s*:\s*bearer|private-token\s*:)"
-                    r"\s*\S+|(?:https?|ssh)://[^/\s:]+:[^/\s@]+@|(?:gh[pousr]_|sk-(?:proj-)?)"
-                    r"[A-Za-z0-9_-]{18,}", re.I)
+SECRET = re.compile(
+    r"-----BEGIN [^\n]*PRIVATE KEY-----|(?:authorization\s*:\s*(?:bearer|basic)|private-token\s*:)\s*\S+"
+    r"|(?<![a-z0-9])(?:gh[pousr]_|github_pat_|glpat-|sk-(?:proj-)?|xox[baprs]-)[A-Za-z0-9_-]{18,}"
+    r"|\bnpm_[A-Za-z0-9]{30,}\b"
+    r"|\b(?:AKIA|ASIA)[A-Z0-9]{16}\b|\bAIza[A-Za-z0-9_-]{35}\b"
+    r"|(?<![a-z0-9])(?:api[-_]?key|access[-_]?key|password|passwd|secret|token|_authToken)"
+    r"""["']?\s*[:=](?![=>])\s*(?:["'][^\s"']|"""
+    r"(?!(?:str(?:ing)?|null|none|undefined)\b|(?:[a-z_]\w*\.)+(?:env\.|token\b)|[a-z_]\w*\()"
+    r"""[^\s"',;}\]]+)""", re.I)
+INTERNAL_NAME = re.compile(
+    r"(?<![\w.-])(?:localhost|[a-z0-9_-]+(?:\.[a-z0-9_-]+)*\.(?:localhost|local|localdomain|internal|lan|corp|intranet|home\.arpa))"
+    r"\.?(?![a-z0-9_.-])", re.I | re.ASCII)
+AUTHORITY = re.compile(r"""\b[a-z][a-z0-9+.-]*://[^\s/?#<>"'()]+""", re.I | re.ASCII)
+IP_LITERAL = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?!\d)|(?<![\w:])(?:[a-f\d]{0,4}:){2,8}"
+                        r"(?:(?:\d{1,3}\.){3}\d{1,3}|[a-f\d]{0,4})(?![\w:])", re.I | re.ASCII)
+EXAMPLE_NETS = tuple(map(ipaddress.ip_network, ("192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24", "2001:db8::/32")))
+
+
+def sensitive_input(prompt):
+    """Conservative local checks, not a substitute for reviewing the brief. No DNS or logging."""
+    if SECRET.search(prompt) or INTERNAL_NAME.search(prompt):
+        return True
+    for match in AUTHORITY.finditer(prompt):
+        try:
+            url = urlsplit(match[0])
+        except ValueError:
+            return True  # An ambiguous authority is not safe to classify.
+        host = (url.hostname or "").rstrip(".")
+        if url.password is not None or (url.username and url.scheme not in ("ssh", "git+ssh")):
+            return True
+        if host and "." not in host and ":" not in host:
+            return True  # Unqualified intranet names.
+    for match in IP_LITERAL.finditer(prompt):
+        try:
+            ip = ipaddress.ip_address(match[0])
+        except ValueError:
+            continue  # E.g. timestamps or language namespace separators.
+        if ip.version == 6 and ip.ipv4_mapped:
+            ip = ip.ipv4_mapped
+        if not ip.is_global and not any(ip in net for net in EXAMPLE_NETS):
+            return True
+    return False
 
 
 def quota(text):
@@ -282,9 +323,10 @@ def route(prompt, probe=False, model=None, effort=None):
     # Absence is not proof of host identity; the directly invoked host owns routing.
     if os.environ.get("AUTOCODING_AGY_WORKER") == "1":
         raise LocalOnly("nested-worker")
-    binary = trusted_binary()
-    if not probe and (not prompt.strip() or len(prompt.encode()) > MAX_INPUT or SECRET.search(prompt)):
+    if not probe and (not prompt.strip() or len(prompt.encode()) > MAX_INPUT or sensitive_input(prompt)
+                      or ("%" in prompt and sensitive_input(unquote(prompt)))):
         raise LocalOnly("input-not-shareable")
+    binary = trusted_binary()
     if not probe and (not model or not effort):
         raise LocalOnly("select-model-and-effort")
     if effort is not None and (not model or not re.fullmatch(r"[a-z][a-z0-9-]{0,23}", effort)):

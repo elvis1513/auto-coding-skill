@@ -4,11 +4,20 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { diagnostics } from "./diagnostics.js";
+import { diagnostics, workspace } from "./diagnostics.js";
+import { fleetReport } from "./fleet.js";
+import { worktreeReport } from "./worktree-report.js";
 
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 // Use the packaged helper even in projects without installed hooks. No project
 // script or shell is executed. No batch/path selection for branch retirement.
+if (process.argv[2] === "finish" && process.argv.includes("--explain")) {
+  const options = process.argv.slice(3);
+  if (options.some(arg => !["--explain", "--remote", "--json"].includes(arg))) fail("finish --explain is read-only; no --apply or target selection");
+  const report = worktreeReport(process.cwd(), { remote: options.includes("--remote") });
+  console.log(JSON.stringify(report, null, 2));
+  process.exit(report.ok ? 0 : 1);
+}
 if (["finish", "check-commit", "artifacts"].includes(process.argv[2])) {
   const artifacts = process.argv[2] === "artifacts";
   const result = spawnSync("python3", ["-I", "-B", path.join(packageRoot, artifacts ? "cli/src/artifacts.py" : "src/git-workflow/guard.py"),
@@ -34,11 +43,16 @@ const projectDocs = [
 const bootstrapDocs = [...managedDocs, ...projectDocs];
 
 function fail(message) { console.error(`\n[autocoding] ERROR: ${message}\n`); process.exit(1); }
+function reject(message) { throw new Error(message); }
 function exists(file) { try { fs.accessSync(file); return true; } catch { return false; } }
 function sha256(file) { return crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex"); }
 function toJson(value, json) { if (json) console.log(JSON.stringify(value, null, 2)); else console.log(value); }
 function mkdirFor(file) { fs.mkdirSync(path.dirname(file), { recursive: true }); }
-function copyFile(source, target) { mkdirFor(target); fs.copyFileSync(source, target); }
+function copyFile(source, target) {
+  if (exists(target) && sha256(target) === sha256(source)) return;
+  mkdirFor(target);
+  fs.copyFileSync(source, target);
+}
 
 function listFiles(root, base = root) {
   const out = [];
@@ -60,17 +74,53 @@ function parseArgs(argv) {
   const args = { command: (!rawCommand || rawCommand === "-h" || rawCommand === "--help") ? "help" : rawCommand, dest: null, projects: [], json: false, dryRun: false, replaceManaged: false, backupDir: null };
   for (let index = 0; index < rest.length; index += 1) {
     const value = rest[index];
-    if (value === "--dest") args.dest = rest[++index] || fail("--dest requires a path");
-    else if (value === "--projects") args.projects.push(...(rest[++index] || fail("--projects requires paths")).split(",").filter(Boolean));
+    const take = () => {
+      const item = rest[++index];
+      if (!item?.trim() || item.startsWith("-")) fail(value + " requires a path");
+      return item;
+    };
+    if (value === "--dest" && !args.dest) args.dest = take();
+    else if (value === "--projects") {
+      const paths = take().split(",");
+      if (paths.some(p => !p.trim())) fail("empty project path");
+      args.projects.push(...paths);
+    }
+    else if (value === "--fleet") args.fleet = true;
+    else if (value === "--remote") args.remote = true;
     else if (value === "--json") args.json = true;
     else if (value === "--dry-run") args.dryRun = true;
     else if (value === "--replace-managed") args.replaceManaged = true;
-    else if (value === "--backup-dir") args.backupDir = rest[++index] || fail("--backup-dir requires a private external directory");
+    else if (value === "--backup-dir" && !args.backupDir) args.backupDir = take();
     else if (value === "-h" || value === "--help") args.command = "help";
-    else if (value.startsWith("--")) fail(`unknown argument: ${value}`);
+    else if (!value.trim() || value.startsWith("-")) fail("unknown or repeated option");
     else args.projects.push(value);
   }
+  if (args.command === "help") return args;
+  if (args.dest && args.projects.length) fail("choose one target selector, not both");
+  if (args.command === "init" && args.projects.length) fail("init takes --dest PATH, not --projects or positional paths");
+  if (args.command === "sync" && args.dest) fail("sync takes --projects PATHS, not --dest");
+  if (args.fleet && args.command !== "doctor") fail("--fleet is only for doctor");
+  if (args.remote && !args.fleet) fail("--remote requires doctor --fleet");
+  if (args.fleet && args.dest) fail("use --projects for an explicit fleet");
+  if (!["init", "sync", "guard-sync"].includes(args.command) && (args.replaceManaged || args.backupDir || args.dryRun)) fail("unexpected installation option");
   return args;
+}
+
+function writePolicy(root) {
+  const w = workspace(root);
+  const managed = [".agents/managed-install.json", ".agents/skills/auto-coding-skill"]
+    .some(relative => exists(path.join(root, relative)));
+  const allowed = w.kind === "standalone" || w.task_branch === true
+    || (!managed && ["primary", "linked"].includes(w.kind));
+  return { kind: w.kind, branch: w.branch ?? null, allowed };
+}
+
+function newerVersion(installed) {
+  if (typeof installed !== "string" || !/^\d+\.\d+\.\d+$/.test(installed)) return false;
+  const current = pkg.version.split(".").map(Number);
+  const parts = installed.split(".").map(Number);
+  const i = parts.findIndex((n, index) => n !== current[index]);
+  return i !== -1 && parts[i] > current[i];
 }
 
 function installSnapshot(root) {
@@ -86,18 +136,18 @@ function installSnapshot(root) {
   }
   return [...paths].sort().map(relative => {
     const file = managedTarget(root, relative);
-    if (!file) fail(`unsafe install path: ${relative}`);
+    if (!file) reject("unsafe install path");
     if (!exists(file)) return { path: relative, sha256: null };
-    if (!fs.statSync(file).isFile()) fail(`expected a regular file: ${relative}`);
+    if (!fs.statSync(file).isFile()) reject("expected a regular file in managed paths");
     return { path: relative, sha256: sha256(file) };
   });
 }
 
 function installationPlan(project) {
   const root = fs.realpathSync(path.resolve(project));
-  if (sourceRepository(root)) fail("this is the skill source repository; use npm run sync-assets and npm run release:check, not init/sync");
+  if (sourceRepository(root)) reject("this is the skill source repository; use npm run sync-assets and npm run release:check, not init/sync");
   for (const relative of [".agents/skills/auto-coding-skill", ".agents/managed-install.json", "AGENTS.md", ...bootstrapDocs.map(([, target]) => target)]) {
-    if (!managedTarget(root, relative)) fail(`unsafe install path (symlink or invalid path): ${relative}`);
+    if (!managedTarget(root, relative)) reject(`unsafe install path (symlink or invalid path): ${relative}`);
   }
   const snapshot = installSnapshot(root);
   const expected = new Map(expectedEntries().map(entry => [entry.path, entry.sha256]));
@@ -119,10 +169,15 @@ function installationPlan(project) {
   const changes = [...expected].filter(([relative, digest]) => current.get(relative) !== digest)
     .map(([relative]) => ({ path: relative, action: current.get(relative) ? "refresh" : "install" }));
   for (const entry of snapshot) if (entry.sha256 && entry.path.startsWith(".agents/skills/auto-coding-skill/") && !expected.has(entry.path)) changes.push({ path: entry.path, action: "retire" });
-  return { project: root, conflicts, changes, snapshot };
+  const policy = writePolicy(root);
+  const newer = newerVersion(previous?.skill_version);
+  const state = newer ? "newer-than-cli" : conflicts.length ? "review" : changes.length ? "refresh"
+    : status(root).assets_current ? "current" : "manifest-refresh";
+  return { project: root, conflicts, changes, snapshot, policy, state };
 }
 
 function assertUnchanged(plan) {
+  if (JSON.stringify(writePolicy(plan.project)) !== JSON.stringify(plan.policy)) fail("checkout changed during preflight");
   if (JSON.stringify(installSnapshot(plan.project)) !== JSON.stringify(plan.snapshot)) fail(`project changed during upgrade preparation; nothing further was refreshed: ${plan.project}`);
 }
 
@@ -159,11 +214,25 @@ function backupConflicts(plans, directory) {
 function installProjects(projects, args) {
   if (args.replaceManaged && !args.backupDir) fail("--replace-managed requires --backup-dir outside the target projects; review and migrate project facts first");
   if (args.backupDir && !args.replaceManaged) fail("--backup-dir requires --replace-managed");
-  const plans = [...new Set(projects.map(project => fs.realpathSync(path.resolve(project))))].map(installationPlan);
+  verifyBundle();
+  let plans;
+  try {
+    plans = [...new Set(projects.map(project => fs.realpathSync(path.resolve(project))))].map(installationPlan);
+  } catch (error) { fail(error.code ? "unreadable project or installation path" : error.message); }
   const conflicts = plans.some(plan => plan.conflicts.length > 0);
-  const preview = { version: pkg.version, dry_run: args.dryRun, can_apply: !conflicts || args.replaceManaged, results: plans.map(({ snapshot, ...plan }) => plan) };
-  if (args.dryRun || (conflicts && !args.replaceManaged)) {
+  const wrongTree = plans.some(plan => !plan.policy.allowed);
+  const downgrade = plans.some(plan => plan.state === "newer-than-cli");
+  const preview = { version: pkg.version, dry_run: args.dryRun, can_apply: !wrongTree && !downgrade && (!conflicts || args.replaceManaged), results: plans.map(({ snapshot, ...plan }) => plan) };
+  if (args.dryRun || !preview.can_apply) {
     toJson(preview, args.json);
+    if (wrongTree) {
+      console.error("[autocoding] Managed Git upgrades require a task-owned linked codex/<topic> worktree. No files changed.");
+      if (!args.dryRun) process.exitCode = 1;
+    }
+    if (downgrade) {
+      console.error("[autocoding] A selected installation is newer than this CLI; use the newer release. No files changed.");
+      process.exitCode = 1;
+    }
     if (conflicts && !args.replaceManaged) {
       console.error("[autocoding] No files changed. Review the listed files, migrate useful facts to PROJECT.md/topic docs, then use --replace-managed --backup-dir <private-external-directory> if replacement is intended. No file contents or credentials are printed.");
       process.exitCode = 1;
@@ -173,7 +242,7 @@ function installProjects(projects, args) {
   const backup = conflicts ? backupConflicts(plans, args.backupDir) : null;
   // Preflight the whole batch before the first installation, not one project at a time.
   for (const plan of plans) assertUnchanged(plan);
-  const results = plans.map(plan => { assertUnchanged(plan); return { ...init(plan.project), backup }; });
+  const results = plans.map(plan => { assertUnchanged(plan); return { ...init(plan.project, plan.changes), backup }; });
   toJson(args.command === "init" ? results[0] : { version: pkg.version, results }, args.json);
 }
 
@@ -222,6 +291,8 @@ function retireExactLegacyFiles(project) {
     ...(Array.isArray(previous?.legacy_entries) ? previous.legacy_entries : [])];
   for (const entry of entries) {
     if (!legacyManagedPath(entry?.path) || typeof entry.sha256 !== "string") continue;
+    // Installed skill files are handled by the checked per-file plan below.
+    if (entry.path.startsWith(".agents/skills/auto-coding-skill/")) continue;
     const target = managedTarget(project, entry.path);
     if (!target) continue;
     if (exists(target) && fs.statSync(target).isFile() && sha256(target) === entry.sha256) {
@@ -280,7 +351,7 @@ function buildManifest(project, retained) {
   };
 }
 
-function init(project) {
+function init(project, changes) {
   const root = path.resolve(project);
   if (!exists(root)) fail(`project directory does not exist: ${root}`);
   if (sourceRepository(root)) fail("this is the skill source repository; use npm run sync-assets and npm run release:check, not init/sync");
@@ -293,7 +364,13 @@ function init(project) {
     && exists(path.join(root, "docs/PROJECT.md"));
   const { retired, retained } = retireExactLegacyFiles(root);
   const installedSkill = path.join(root, ".agents", "skills", "auto-coding-skill");
-  fs.rmSync(installedSkill, { recursive: true, force: true });
+  for (const change of changes) {
+    if (change.action !== "retire") continue;
+    const file = managedTarget(root, change.path);
+    if (!file) fail("unsafe retirement path");
+    fs.unlinkSync(file);
+    retired.push(change.path);
+  }
   copyTree(assetSkill, installedSkill);
   copyFile(assetAgents, path.join(root, "AGENTS.md"));
   const migratedEnvironment = migrateLegacyEnvironment(root);
@@ -314,8 +391,19 @@ function init(project) {
   const manifest = buildManifest(root, retained);
   const manifestPath = path.join(root, ".agents", "managed-install.json");
   mkdirFor(manifestPath);
-  fs.writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+  const content = `${JSON.stringify(manifest, null, 2)}\n`;
+  if (!exists(manifestPath) || fs.readFileSync(manifestPath, "utf8") !== content) fs.writeFileSync(manifestPath, content);
   return { project: root, version: pkg.version, created, retired, legacy_files: legacyFiles(root, manifest), migrated_environment: migratedEnvironment, managed: manifest.entries.length };
+}
+
+function verifyBundle() {
+  const manifest = JSON.parse(fs.readFileSync(path.join(assetsRoot, "managed-install.json"), "utf8"));
+  const files = listFiles(assetSkill).map(relative => ({ path: relative, sha256: sha256(path.join(assetSkill, relative)) }));
+  if (manifest.skill_version !== pkg.version || manifest.schema_version !== 2
+      || JSON.stringify(manifest.asset_files) !== JSON.stringify(files)
+      || !fs.readFileSync(assetAgents, "utf8").startsWith(`<!-- auto-coding-skill:managed-agents:start version=${pkg.version} -->`)) {
+    fail("CLI version, managed entry or packaged asset hashes disagree; reinstall the CLI");
+  }
 }
 
 function expectedEntries() {
@@ -431,10 +519,12 @@ function help() {
   autocoding sync [--projects PATH[,PATH...]] [--dry-run] [--json]
   autocoding status [--projects PATH[,PATH...]] [--json]
   autocoding doctor [--projects PATH[,PATH...]] [--json]
+  autocoding doctor --fleet [--projects PATH[,PATH...]] [--remote] [--json]
   autocoding guard-sync [--dest PATH] [--dry-run] [--json]
   autocoding check-commit [REV]                     (read-only; defaults to HEAD)
   autocoding artifacts [--scratch FILE | --visual ABS_FILE]... [--archive PLAN]  (default: preview)
   autocoding finish [--remote] [--apply FULL_TIP]   (current task worktree only; default: preview)
+  autocoding finish --explain [--remote]            (report this clone only; never deletes)
 
 Changed or unowned managed files block replacement. Migrate project facts first,
 then use --replace-managed --backup-dir <private-external-directory> if intended.
@@ -449,6 +539,17 @@ else if (args.command === "init") installProjects([args.dest || process.cwd()], 
 else if (args.command === "sync") {
   const projects = args.projects.length ? args.projects : [process.cwd()];
   installProjects(projects, args);
+} else if (args.fleet) {
+  verifyBundle();
+  const report = fleetReport(args, { version: pkg.version, status, doctor: local.doctor, installationPlan });
+  if (args.json) toJson(report, true);
+  else {
+    console.table(report.results.map(row => ({ project: path.basename(row.project), installed: row.managed?.installed,
+      upgrade: row.upgrade?.state ?? row.error, guard: row.guard?.status, behind: row.git?.dev?.behind,
+      worktrees: row.git?.summary?.worktrees, entry: row.project_context?.state, ci: row.ci?.layout })));
+    console.log(report.summary);
+  }
+  if (!report.ok) process.exitCode = 1;
 } else if (args.command === "status" || args.command === "doctor") {
   const projects = args.projects.length ? args.projects : [args.dest || process.cwd()];
   const results = projects.map(p => args.command === "doctor" ? local.doctor(status(p)) : status(p));

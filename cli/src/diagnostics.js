@@ -25,16 +25,24 @@ function git(cwd, ...args) {
   const r = cmd(cwd, "git", args);
   return r.status === 0 ? r.stdout.trim() : "";
 }
-function workspace(root) {
+export function workspace(root) {
   const top = git(root, "rev-parse", "--show-toplevel");
-  if (!top || fs.realpathSync(top) !== fs.realpathSync(root)) return { kind: "not-checkout-root" };
+  if (!top) {
+    // A broken or inaccessible checkout must not masquerade as a plain directory.
+    for (let d = root; ; d = path.dirname(d)) {
+      if (fs.lstatSync(path.join(d, ".git"), { throwIfNoEntry: false })) return { kind: "unknown" };
+      if (d === path.dirname(d)) break;
+    }
+    return { kind: "standalone" };
+  }
+  if (fs.realpathSync(top) !== fs.realpathSync(root)) return { kind: "not-checkout-root" };
   const common = git(root, "rev-parse", "--path-format=absolute", "--git-common-dir");
   const dir = git(root, "rev-parse", "--absolute-git-dir");
   if (!common || !dir) return { kind: "unknown" };
   const linked = fs.realpathSync(common) !== fs.realpathSync(dir);
   const branch = git(root, "symbolic-ref", "-q", "--short", "HEAD") || null;
   return { kind: linked ? "linked" : "primary", branch, common,
-    task_branch: linked && Boolean(branch?.startsWith("codex/")) };
+    task_branch: linked && /^codex\/[a-z0-9]+(?:-[a-z0-9]+)*$/.test(branch ?? "") };
 }
 
 export function diagnostics({ packageRoot, managedTarget, sha256 }) {

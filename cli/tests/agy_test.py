@@ -1,5 +1,6 @@
 """Hermetic coverage: the test suite never invokes a real provider or reads a login."""
 import importlib.util
+import io
 from contextlib import nullcontext
 import json
 import os
@@ -154,6 +155,48 @@ class Routing(unittest.TestCase):
         for bad in ("","authorization: bearer fake-fixture-only","-----BEGIN RSA PRIVATE KEY-----","x"*(a.MAX_INPUT+1)):
             with self.assertRaises(a.LocalOnly):self.route_with(prompt=bad)
             self.assertFalse(self.calls)
+
+    def test_both_share_modes_refuse_private_inputs_before_cli_discovery_without_echo(self):
+        samples = [
+            "Review https://10.23.45.67:9999/path", "部署在172.18.0.1，检查接口", "192.168.22.9/24",
+            "ssh://git@127.0.0.1:2222/repo", "http://169.254.1.1", "http://[::1]:1234/",
+            "fd01:2::ab", "https://[fe80::1%25en0]/", "[::ffff:10.8.5.7]:80",
+            "https://build-host/jobs", "http://localhost:5000/", "git@source.internal:org/repo",
+            "//db.corp/api", "service.cluster.local", "https://ci.lan./job", "https%3A%2F%2Fsvc.internal",
+            "postgresql://reader:synthetic@example.invalid/db", "https://synthetic@example.invalid/resource",
+            "https://reader:%23placeholder@example.invalid/path",
+            "Authorization: Basic Zml4dHVyZQ==", "X-API-Key: synthetic-value", "DEPLOY_TOKEN=synthetic",
+            '{"password": "fixture-only"}', "https://example.invalid/file?access_token=fixture-only",
+            "github_pat_" + "z"*35, "glpat-" + "z"*20, "npm_" + "z"*36,
+        ]
+        for mode in ("public", "approved"):
+            for i, sample in enumerate(samples):
+                stdin = io.TextIOWrapper(io.BytesIO(sample.encode()))
+                with self.subTest(mode=mode, case=i), patch.object(a, "trusted_binary") as lookup, \
+                     patch.object(a, "call") as call, patch.object(a.sys, "stdin", stdin), \
+                     patch.object(a.sys, "argv", ["agy.py", "--share", mode, "--model", MODEL, "--effort", LEVEL]), \
+                     patch.object(a.sys, "stdout", io.StringIO()) as out, patch.object(a.sys, "stderr", io.StringIO()) as err:
+                    a.main()
+                    lookup.assert_not_called()
+                    call.assert_not_called()
+                    self.assertEqual(err.getvalue(), "")
+                    self.assertEqual(json.loads(out.getvalue()),
+                                     {"route": "codex", "reason": "input-not-shareable", "dispatched": False})
+                stdin.close()
+
+    def test_public_examples_and_engineering_text_remain_shareable(self):
+        for text in ("Compare https://docs.example.invalid:8443/api/v1 with https://example.org/docs",
+                     "TEST-NET: https://192.0.2.14/ and https://[2001:db8::1]/ or [::ffff:192.0.2.14]",
+                     "Review v1.2.3.4, foo::bar, .local/task/, //comment, IPv6 and DNS.",
+                     "Explain token counts, password hashing, API_KEY lookup and an empty token = ''.",
+                     "type Input = {password: string}; if (token == null) token = response.token;",
+                     "const apiKey = process.env.API_KEY; const token = getToken();",
+                     "Review npm_config_build_from_source and the branch task-long-synthetic-test-name.",
+                     "Explain why this long hex string isn't a network address: " + "a"*16000,
+                     "Compare 172.15.2.3, 172.32.0.1 and 192.169.0.1"):
+            result = self.route_with(prompt=text)
+            self.assertEqual(result["answer"], "fixture")
+            self.assertEqual(sum(bool(data) for _, data in self.calls), 1)
 
     @unittest.skipUnless(hasattr(os,"getuid"),"requires a POSIX private cache")
     def test_metadata_cache_bounded_scoped_and_safe_under_links(self):

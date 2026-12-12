@@ -1,4 +1,4 @@
-<!-- auto-coding-skill:managed-agents:start version=5.9.0 -->
+<!-- auto-coding-skill:managed-agents:start version=5.10.0 -->
 # Working in this project
 
 Apply relevant `docs/PROJECT.md` rules before writes or environment actions.
@@ -31,9 +31,11 @@ without force and verified task-only cleanup. Preserve deliverables.
 
 The chosen client owns verification and authorized delivery. Use
 [the Skill](.agents/skills/auto-coding-skill/SKILL.md) for delegation and environment access.
-Honor required checks. Verify changes in proportion to risk. Distinguish local
-integration, push, CI, deployment and user acceptance. Disclose unverified
-results, limitations and consequential assumptions.
+Honor required checks. Verify changes in proportion to risk. For unattended
+work, identify an observable completion condition and check it before claiming
+success. Distinguish local integration, push, CI, deployment and user acceptance.
+If verification is blocked, report the last confirmed state and what remains
+unverified. Disclose limitations and consequential assumptions.
 
 Keep durable project facts in `docs/PROJECT.md` or linked topics. This file and
 the Skill are managed. Skip routine task records. Never print secrets.

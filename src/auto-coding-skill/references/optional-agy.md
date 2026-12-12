@@ -5,7 +5,7 @@ Antigravity session, skip this entire reference, including discovery: use the
 current agent's native tools, project workflow and selected model to finish.
 Never invoke Codex or start another agy on that path.
 
-Before doing the first draft, ask whether a small brief can produce an independently
+Before doing the first draft, assess whether a small brief can produce an independently
 verifiable deliverable and actually avoid Codex work. If so, prefer agy under
 included Gemini quota. This may be the entire text deliverable, a regression fixture,
 a focused review question or a bounded patch suggestion. Don't split trivial work,

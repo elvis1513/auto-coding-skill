@@ -7,6 +7,10 @@ description: Use for project changes, delivery, environment access, delegation o
 
 Use the repository's `AGENTS.md` and only the relevant guidance below.
 
+- **Media understanding** — Prefer available, authorized native audio and video
+  tools for inspection and summarization. Keep preprocessing when the task
+  requires reproducible extraction, timestamps, transcripts, frame-level evidence
+  or a specific output format.
 - **Environment actions** — Follow `docs/PROJECT.md` to the approved inventory.
   If missing, inaccessible or inconsistent, continue independent work and
   confirm the target before the dependent action. Never infer service URLs from Git aliases or other projects.

@@ -1,10 +1,10 @@
 {
   "schema_version": 2,
-  "skill_version": "5.9.0",
+  "skill_version": "5.10.0",
   "asset_files": [
     {
       "path": "SKILL.md",
-      "sha256": "f0355e5259f9bcb452212183b486f802d69bbc039af5088ebe6ad96beb831539"
+      "sha256": "6041688e0603ad8568db5135d1414457dd4c7af375e153216e0ddf7013b15184"
     },
     {
       "path": "data/templates/PROJECT.md",
@@ -12,7 +12,7 @@
     },
     {
       "path": "data/templates/bridges/AGENTS.md",
-      "sha256": "798f06250cb5d2c63a62eb784ccccf2c0eab8d583f00352f403441d8e308d09c"
+      "sha256": "f023a8607318ee1a38fa6d5947c812154359d7ed7cf36bb8146b2578feb72226"
     },
     {
       "path": "references/jenkins-stages.md",
@@ -20,7 +20,7 @@
     },
     {
       "path": "references/optional-agy.md",
-      "sha256": "74e7a6b2a53bba6fc1012393a25d2654032bd79cfd068a5860ac522fdf5a771d"
+      "sha256": "83bebe93b3a711b93e34729b4bc90d82ce8f2d068b722e7a60931858a53e0d32"
     },
     {
       "path": "references/parallel-development.md",

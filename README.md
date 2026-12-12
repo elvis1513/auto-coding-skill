@@ -6,7 +6,11 @@ small documentation layout. It is not a workflow engine.
 The guidance asks agents to explain disputed decisions using evidence, recover
 from failed approaches and finish independent work when blocked. During long
 tasks, give useful updates and follow the requested job through its outcome.
-It preserves task authorization and scales verification to risk. It leaves model choice,
+For unattended tasks, check an observable completion condition and report
+any gap in verification. Use authorized native tools to understand media when
+available. Preserve transcripts, timestamps and frame evidence when required.
+
+The Skill preserves task authorization and scales verification to risk. It leaves model choice,
 reasoning effort, and execution strategy to the user and runtime; it ships no
 fixed agent profiles or Gate runtime. Repository changes use task-owned
 `codex/*` branches and independent worktrees, with verified integration into

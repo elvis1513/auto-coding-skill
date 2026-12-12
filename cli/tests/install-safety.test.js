@@ -37,7 +37,7 @@ try {
   run(primary, ["init"]);
   const old = JSON.parse(fs.readFileSync(file(primary, manifest)));
   old.skill_version = "5.6.0";
-  const entry = "docs/ENVIRONMENT.md";
+  const entry = ".agents/skills/auto-coding-skill/data/templates/PROJECT.md";
   // A deployed asset already matches the incoming version but not its stale manifest.
   old.entries.find(e => e.path === entry).sha256 = "0".repeat(64);
   fs.writeFileSync(file(primary, manifest), JSON.stringify(old));

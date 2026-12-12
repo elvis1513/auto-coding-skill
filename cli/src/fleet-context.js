@@ -71,6 +71,11 @@ function checkLink(root, href) {
   return inspect(root, relative).state;
 }
 
+// PROJECT.md used "Runtime and topic index" before "Topic and access index".
+const indexHeading = /^(?:topic (?:and|&) access index|runtime and topic index|(?:主题|专题)(?:文档)?(?:[与及和](?:访问|接入))?索引|访问索引)$/i;
+// Inline destinations may be angle-quoted or contain one level of balanced
+// parentheses. Do not truncate a filename at the first closing parenthesis.
+const inlineLink = /(?<!\\)\[[^[\]\n]*\]\(\s*(?:<([^<>]+)>|((?:[^\s()\\]|\\\S|\([^\s()]*\))+))(?:\s+"[^"]*")?\s*\)/g;
 const httpCount = text => (text.match(/\bhttp:\/\//gi) ?? []).length;
 function projectContext(root) {
   const { state, bytes } = inspect(root, "docs/PROJECT.md", true);
@@ -82,18 +87,19 @@ function projectContext(root) {
     const marker = line.match(/^ {0,3}(\x60{3,}|~{3,})/)?.[1];
     if (marker && !fence) { fence = marker; continue; }
     if (fence) { if (marker?.startsWith(fence)) fence = null; continue; }
-    if (/^#{1,2}\s/.test(line)) {
-      const title = line.replace(/^#+\s*|\s*#+$/g, "").trim();
+    const heading = line.match(/^ {0,3}#{1,2}(?:\s+(.*)|$)/);
+    if (heading) {
+      const title = (heading[1] ?? "").trim().replace(/\s#+$/, "").trimEnd();
       const entry = /^(?:当前开发入口|当前上下文|current working context|current context)$/i.test(title);
       const remembered = /^(?:项目长期记忆|project (?:long[- ]term )?memory)$/i.test(title);
       current ||= entry;
       memory ||= remembered;
-      active = entry || remembered;
+      active = entry || remembered || indexHeading.test(title);
     }
     if (!active) continue;
     const prose = line.replace(/\x60[^\x60]*\x60/g, "");
-    for (const match of prose.matchAll(/\[[^[\]\n]*\]\((?:<([^<>]+)>|([^\s)]+))(?:\s+"[^"]*")?\)/g)) {
-      const status = checkLink(root, match[1] ?? match[2]);
+    for (const match of prose.matchAll(inlineLink)) {
+      const status = checkLink(root, (match[1] ?? match[2]).replace(/\\([()])/g, "$1"));
       if (!status) continue;
       links.checked++;
       if (status === "missing") links.broken++;

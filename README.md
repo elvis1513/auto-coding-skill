@@ -3,8 +3,10 @@
 `auto-coding-skill` 5.x provides lightweight general engineering guidance plus a
 small documentation layout. It is not a workflow engine.
 
-The guidance preserves task authorization, scales verification to risk, and
-defines completion by the user's requested outcome. It leaves model choice,
+The guidance asks agents to explain disputed decisions using evidence, recover
+from failed approaches and finish independent work when blocked. During long
+tasks, give useful updates and follow the requested job through its outcome.
+It preserves task authorization and scales verification to risk. It leaves model choice,
 reasoning effort, and execution strategy to the user and runtime; it ships no
 fixed agent profiles or Gate runtime. Repository changes use task-owned
 `codex/*` branches and independent worktrees, with verified integration into
@@ -31,30 +33,23 @@ npm install -g @elvis1513/auto-coding-skill
 autocoding init
 ```
 
-Initialization installs a managed general `AGENTS.md` and this lightweight
-documentation layout:
+Initialization installs the managed general `AGENTS.md` and Skill. It creates
+only the project entry under `docs/` if missing. Add topic documents when useful.
 
 ```text
-docs/ENVIRONMENT.md
 docs/PROJECT.md
-docs/architecture/
-docs/design/
-docs/interfaces/
-docs/deployment/
-docs/product/
 ```
 
-`docs/ENVIRONMENT.md` is a managed lookup guide, not a list of endpoints.
-Projects that rely on shared infrastructure should first link their approved
-inventory from `docs/PROJECT.md` (project memory or the relevant operating
-section). Keep project exceptions there and credentials in their approved
-channel. Projects without shared services need no inventory. If a link is
-missing, independent local work can continue; confirm the target before an
+Projects that rely on shared infrastructure should link their approved
+inventory from `docs/PROJECT.md` (project memory, topic and access index or the
+relevant operating section). Keep project exceptions there and credentials in
+their approved channel. Projects without shared services need no inventory. If
+a link is missing, continue independent work and confirm the target before an
 environment-dependent action. Upgrading neither rewrites project documents
 nor changes Git remotes, registry settings or pipelines.
 
-The installed `.agents/skills/auto-coding-skill/` tree, `AGENTS.md`, and
-`docs/ENVIRONMENT.md` are managed and refreshed by later `init` or `sync` runs.
+The installed `.agents/skills/auto-coding-skill/` tree and `AGENTS.md` are
+managed and refreshed by later `init` or `sync` runs.
 Put custom guidance in project-owned documents, not managed files.
 Project documents are created only when missing and are never
 overwritten. Documentation is optional: record durable facts only when the user
@@ -97,7 +92,8 @@ CLI**, and **whether this checkout permits writes**. A previously edited file
 that already matches the new asset can be reconciled without forcing a backup.
 The command exits nonzero for an empty selection, a stale or unhealthy install,
 or a failed requested live check. Optional context findings are advisory:
-local entry/memory links, possible credential and HTTP reference counts, job
+local links in the working context, memory and topic/access index, possible
+credential and HTTP reference counts, job
 layout, and distinct governance file hashes. Counts are hints, not evidence
 of valid credentials, broken external links or incorrect CI behavior. No
 document text is included; reports still identify repositories and branches.
@@ -147,8 +143,8 @@ preflight the whole batch. Existing managed Git checkouts require a linked
 checkout can still preview changes (`can_apply: false`). First-time setup and
 ordinary non-Git directories are supported. Newer installed releases are not
 downgraded. Unchanged files are left in place, including on repeated syncs.
-Modified or unowned files in the managed skill tree, `AGENTS.md`, or
-`docs/ENVIRONMENT.md` block replacement; their contents are not printed.
+Modified or unowned files in the managed skill tree or at `AGENTS.md` block
+replacement. Their contents are never printed.
 `--dry-run --json` previews affected paths and conflicts without writing files.
 Review the differences and migrate useful project facts into `PROJECT.md` or
 topic documents first. If replacement is then intended, explicitly request it:
@@ -171,8 +167,19 @@ During upgrades, unchanged manifest-owned legacy files can be retired; the old
 managed skill tree are preserved and reported across subsequent upgrades.
 Unowned legacy candidates are reported, never automatically deleted. Review
 their useful content before moving or removing them. Existing `docs/PROJECT.md`
-is always preserved verbatim; a pre-managed environment document migrates intact
-to `PROJECT.md` only when that project document is missing.
+is always preserved verbatim.
+
+### Upgrading to 5.9
+
+The installer no longer manages or creates `docs/ENVIRONMENT.md` or copies its
+contents into a new project entry. It preserves project-specific copies and
+existing topic directories. An exact original 5.6.0 guide with verified
+manifest ownership and a matching published hash is replaced once with a
+short pointer to the project entry. The preview lists this as
+`remove-legacy-endpoints`. Other copies stay in place. Check references in
+project documentation and validation scripts before retiring an unused guide.
+The installed Skill's old internal templates retire under the usual managed
+file rules.
 
 ## Developing this skill
 

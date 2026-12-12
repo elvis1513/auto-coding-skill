@@ -29,18 +29,12 @@ const assetsRoot = path.join(packageRoot, "cli", "assets");
 const assetSkill = path.join(assetsRoot, "skill");
 const assetAgents = path.join(assetSkill, "data", "templates", "bridges", "AGENTS.md");
 const pkg = JSON.parse(fs.readFileSync(path.join(packageRoot, "package.json"), "utf8"));
-const managedDocs = [
-  ["ENVIRONMENT.md", "docs/ENVIRONMENT.md"],
-];
-const projectDocs = [
-  ["PROJECT.md", "docs/PROJECT.md"],
-  ["architecture/.gitkeep", "docs/architecture/.gitkeep"],
-  ["design/.gitkeep", "docs/design/.gitkeep"],
-  ["interfaces/.gitkeep", "docs/interfaces/.gitkeep"],
-  ["deployment/.gitkeep", "docs/deployment/.gitkeep"],
-  ["product/.gitkeep", "docs/product/.gitkeep"],
-];
-const bootstrapDocs = [...managedDocs, ...projectDocs];
+const projectEntry = "docs/PROJECT.md";
+const legacyEnvironment = "docs/ENVIRONMENT.md";
+// Size and SHA-256 of the v5.6.0 packaged card. Never distribute the old endpoints.
+const legacyCardBytes = 1146;
+const legacyCardHash = "480b0f1095138fff10e066e06ee29b306c6fcf7e3722a798767f9dbc09e72017";
+const lookupPointer = "# Environment lookup\n\nUse the approved inventory linked from [PROJECT.md](PROJECT.md). Keep credentials in the approved private channel.\n";
 
 function fail(message) { console.error(`\n[autocoding] ERROR: ${message}\n`); process.exit(1); }
 function reject(message) { throw new Error(message); }
@@ -123,12 +117,26 @@ function newerVersion(installed) {
   return i !== -1 && parts[i] > current[i];
 }
 
+function environmentAction(root, previous) {
+  const target = managedTarget(root, legacyEnvironment);
+  if (!target) return "preserve";
+  const stat = fs.lstatSync(target, { throwIfNoEntry: false });
+  if (!stat) return null;
+  // Leave project files alone, including copies of the card without ownership proof.
+  if (!stat.isFile() || stat.nlink !== 1 || stat.size !== legacyCardBytes || previous?.skill_version !== "5.6.0"
+      || previous.schema_version !== 3 || !Array.isArray(previous.entries)) return "preserve";
+  const matches = previous.entries.filter(entry => entry?.path === legacyEnvironment);
+  if (matches.length !== 1 || matches[0].ownership !== "managed" || matches[0].sha256 !== legacyCardHash
+      || (Array.isArray(previous.legacy_entries) && previous.legacy_entries.some(entry => entry?.path === legacyEnvironment))) return "preserve";
+  return sha256(target) === legacyCardHash ? "remove-legacy-endpoints" : "preserve";
+}
+
 function installSnapshot(root) {
   const skill = managedTarget(root, ".agents/skills/auto-coding-skill");
   const previous = readManifest(root);
   // New package paths may collide with existing directories even when
   // neither the old manifest nor the file walk contains that name.
-  const paths = new Set([".agents/managed-install.json", ...projectDocs.map(([, target]) => target),
+  const paths = new Set([".agents/managed-install.json", projectEntry,
     ...expectedEntries().map(entry => entry.path)]);
   if (skill && exists(skill)) {
     if (!fs.statSync(skill).isDirectory()) reject("installed skill path is not a directory");
@@ -137,19 +145,20 @@ function installSnapshot(root) {
   for (const entry of [...(Array.isArray(previous?.entries) ? previous.entries : []), ...(Array.isArray(previous?.legacy_entries) ? previous.legacy_entries : [])]) {
     if (legacyManagedPath(entry?.path)) paths.add(entry.path);
   }
-  return [...paths].sort().map(relative => {
+  const files = [...paths].sort().map(relative => {
     const file = managedTarget(root, relative);
     if (!file) reject("unsafe install path");
     if (!exists(file)) return { path: relative, sha256: null };
     if (!fs.statSync(file).isFile()) reject("expected a regular file in managed paths");
     return { path: relative, sha256: sha256(file) };
   });
+  return { files, environment: environmentAction(root, previous) };
 }
 
 function installationPlan(project) {
   const root = fs.realpathSync(path.resolve(project));
   if (sourceRepository(root)) reject("this is the skill source repository; use npm run sync-assets and npm run release:check, not init/sync");
-  for (const relative of [".agents/skills/auto-coding-skill", ".agents/managed-install.json", "AGENTS.md", ...bootstrapDocs.map(([, target]) => target)]) {
+  for (const relative of [".agents/skills/auto-coding-skill", ".agents/managed-install.json", "AGENTS.md", projectEntry]) {
     if (!managedTarget(root, relative)) reject(`unsafe install path (symlink or invalid path): ${relative}`);
   }
   const snapshot = installSnapshot(root);
@@ -161,22 +170,27 @@ function installationPlan(project) {
     recorded.set(entry.path, recorded.has(entry.path) ? null : entry.sha256);
   }
   const conflicts = [];
-  for (const entry of snapshot) {
-    if (!entry.sha256 || !(entry.path.startsWith(".agents/skills/auto-coding-skill/") || ["AGENTS.md", "docs/ENVIRONMENT.md"].includes(entry.path))) continue;
+  for (const entry of snapshot.files) {
+    if (!entry.sha256 || !(entry.path.startsWith(".agents/skills/auto-coding-skill/") || entry.path === "AGENTS.md")) continue;
     if (entry.sha256 === expected.get(entry.path) || entry.sha256 === recorded.get(entry.path)) continue;
-    // The existing legacy migration copies this complete document into a new PROJECT.md.
-    if (entry.path === "docs/ENVIRONMENT.md" && !isManaged(previous, entry.path) && !exists(path.join(root, "docs/PROJECT.md"))) continue;
     conflicts.push({ path: entry.path, sha256: entry.sha256, reason: recorded.has(entry.path) ? "modified managed file" : "unowned file would be replaced" });
   }
-  const current = new Map(snapshot.map(entry => [entry.path, entry.sha256]));
+  const current = new Map(snapshot.files.map(entry => [entry.path, entry.sha256]));
   const changes = [...expected].filter(([relative, digest]) => current.get(relative) !== digest)
     .map(([relative]) => ({ path: relative, action: current.get(relative) ? "refresh" : "install" }));
-  for (const entry of snapshot) if (entry.sha256 && entry.path.startsWith(".agents/skills/auto-coding-skill/") && !expected.has(entry.path)) changes.push({ path: entry.path, action: "retire" });
+  for (const entry of snapshot.files) if (entry.sha256 && entry.path.startsWith(".agents/skills/auto-coding-skill/") && !expected.has(entry.path)) changes.push({ path: entry.path, action: "retire" });
+  if (!current.get(projectEntry)) changes.push({ path: projectEntry, action: "create" });
+  const warnings = [];
+  if (snapshot.environment === "remove-legacy-endpoints") {
+    changes.push({ path: legacyEnvironment, action: snapshot.environment });
+  } else if (snapshot.environment === "preserve" && (previous?.skill_version !== pkg.version || recorded.has(legacyEnvironment))) {
+    warnings.push("Existing docs/ENVIRONMENT.md stays project-owned. Review any outdated settings privately. No contents are copied to PROJECT.md.");
+  }
   const policy = writePolicy(root);
   const newer = newerVersion(previous?.skill_version);
   const state = newer ? "newer-than-cli" : conflicts.length ? "review" : changes.length ? "refresh"
     : status(root).assets_current ? "current" : "manifest-refresh";
-  return { project: root, conflicts, changes, snapshot, policy, state };
+  return { project: root, conflicts, changes, warnings, snapshot, policy, state };
 }
 
 function assertUnchanged(plan) {
@@ -227,7 +241,9 @@ function installProjects(projects, args) {
   const downgrade = plans.some(plan => plan.state === "newer-than-cli");
   const preview = { version: pkg.version, dry_run: args.dryRun, can_apply: !wrongTree && !downgrade && (!conflicts || args.replaceManaged), results: plans.map(({ snapshot, ...plan }) => plan) };
   if (args.dryRun || !preview.can_apply) {
-    toJson(preview, args.json);
+    // The default console depth hides the individual changes and warnings.
+    if (args.json) toJson(preview, true);
+    else console.dir(preview, { depth: null });
     if (wrongTree) {
       console.error("[autocoding] Managed Git upgrades require a task-owned linked codex/<topic> worktree. No files changed.");
       if (!args.dryRun) process.exitCode = 1;
@@ -245,7 +261,7 @@ function installProjects(projects, args) {
   const backup = conflicts ? backupConflicts(plans, args.backupDir) : null;
   // Preflight the whole batch before the first installation, not one project at a time.
   for (const plan of plans) assertUnchanged(plan);
-  const results = plans.map(plan => { assertUnchanged(plan); return { ...init(plan.project, plan.changes), backup }; });
+  const results = plans.map(plan => { assertUnchanged(plan); return { ...init(plan.project, plan.changes), warnings: plan.warnings, backup }; });
   toJson(args.command === "init" ? results[0] : { version: pkg.version, results }, args.json);
 }
 
@@ -314,24 +330,6 @@ function retireExactLegacyFiles(project) {
   return { retired, retained };
 }
 
-function isManaged(previous, relative) {
-  return Array.isArray(previous?.entries) && previous.entries.some(entry => entry?.path === relative && entry?.ownership === "managed");
-}
-
-function migrateLegacyEnvironment(project) {
-  const previous = readManifest(project);
-  const environment = path.join(project, "docs", "ENVIRONMENT.md");
-  const projectConfig = path.join(project, "docs", "PROJECT.md");
-  if (exists(projectConfig)) return false;
-  if (!exists(environment) || isManaged(previous, "docs/ENVIRONMENT.md")) return false;
-  const legacy = fs.readFileSync(environment, "utf8");
-  if (!legacy.trim()) return false;
-  const template = fs.readFileSync(path.join(assetSkill, "data", "templates", "PROJECT.md"), "utf8").trimEnd();
-  mkdirFor(projectConfig);
-  fs.writeFileSync(projectConfig, `${template}\n\n## Migrated pre-5.0.1 environment context\n\n${legacy}\n`);
-  return true;
-}
-
 function buildManifest(project, retained) {
   const entries = [];
   const installedSkill = path.join(project, ".agents", "skills", "auto-coding-skill");
@@ -341,16 +339,14 @@ function buildManifest(project, retained) {
   }
   const agentsTarget = path.join(project, "AGENTS.md");
   entries.push({ path: "AGENTS.md", sha256: sha256(agentsTarget), ownership: "managed" });
-  const environmentTarget = path.join(project, "docs", "ENVIRONMENT.md");
-  entries.push({ path: "docs/ENVIRONMENT.md", sha256: sha256(environmentTarget), ownership: "managed" });
   return {
     schema_version: 3,
     skill_version: pkg.version,
     entries,
     legacy_entries: retained,
-    managed_documents: managedDocs.map(([, target]) => target),
-    project_documents: projectDocs.map(([, target]) => target),
-    note: "AGENTS.md and docs/ENVIRONMENT.md are refreshed by init/sync. Project documents are bootstrap-only and are never overwritten.",
+    managed_documents: [],
+    project_documents: [projectEntry],
+    note: "Init/sync refresh the installed skill and AGENTS.md. PROJECT.md is created only when missing.",
   };
 }
 
@@ -358,13 +354,9 @@ function init(project, changes) {
   const root = path.resolve(project);
   if (!exists(root)) fail(`project directory does not exist: ${root}`);
   if (sourceRepository(root)) fail("this is the skill source repository; use npm run sync-assets and npm run release:check, not init/sync");
-  for (const relative of [".agents/skills/auto-coding-skill", ".agents/managed-install.json", "AGENTS.md", ...bootstrapDocs.map(([, target]) => target)]) {
+  for (const relative of [".agents/skills/auto-coding-skill", ".agents/managed-install.json", "AGENTS.md", projectEntry]) {
     if (!managedTarget(root, relative)) fail(`unsafe install path (symlink or invalid path): ${relative}`);
   }
-  // Topic scaffolding is bootstrap-only. A project may deliberately remove a
-  // placeholder or an entire empty topic; upgrades must honor that choice.
-  const established = Array.isArray(readManifest(root)?.project_documents)
-    && exists(path.join(root, "docs/PROJECT.md"));
   const { retired, retained } = retireExactLegacyFiles(root);
   const installedSkill = path.join(root, ".agents", "skills", "auto-coding-skill");
   for (const change of changes) {
@@ -376,27 +368,29 @@ function init(project, changes) {
   }
   copyTree(assetSkill, installedSkill);
   copyFile(assetAgents, path.join(root, "AGENTS.md"));
-  const migratedEnvironment = migrateLegacyEnvironment(root);
   const created = [];
-  for (const [assetRelative, targetRelative] of managedDocs) {
-    const source = path.join(assetSkill, "data", "templates", assetRelative);
-    copyFile(source, path.join(root, targetRelative));
+  if (changes.some(change => change.path === projectEntry && change.action === "create")) {
+    const target = path.join(root, projectEntry);
+    mkdirFor(target);
+    fs.copyFileSync(path.join(assetSkill, "data/templates/PROJECT.md"), target, fs.constants.COPYFILE_EXCL);
+    created.push(projectEntry);
   }
-  for (const [assetRelative, targetRelative] of projectDocs) {
-    if (established && targetRelative.endsWith("/.gitkeep")) continue;
-    const source = path.join(assetSkill, "data", "templates", assetRelative);
-    const target = path.join(root, targetRelative);
-    if (!exists(target)) {
-      copyFile(source, target);
-      created.push(targetRelative);
-    }
+  const replacedGuide = changes.some(change => change.path === legacyEnvironment && change.action === "remove-legacy-endpoints");
+  if (replacedGuide) {
+    if (environmentAction(root, readManifest(root)) !== "remove-legacy-endpoints") fail("legacy environment guide changed during upgrade");
+    const target = path.join(root, legacyEnvironment);
+    const staged = `${target}.${crypto.randomUUID()}.tmp`;
+    fs.writeFileSync(staged, lookupPointer, { flag: "wx" });
+    try { fs.renameSync(staged, target); }
+    catch (error) { fs.rmSync(staged, { force: true }); throw error; }
   }
   const manifest = buildManifest(root, retained);
   const manifestPath = path.join(root, ".agents", "managed-install.json");
   mkdirFor(manifestPath);
   const content = `${JSON.stringify(manifest, null, 2)}\n`;
   if (!exists(manifestPath) || fs.readFileSync(manifestPath, "utf8") !== content) fs.writeFileSync(manifestPath, content);
-  return { project: root, version: pkg.version, created, retired, legacy_files: legacyFiles(root, manifest), migrated_environment: migratedEnvironment, managed: manifest.entries.length };
+  return { project: root, version: pkg.version, created, retired, legacy_files: legacyFiles(root, manifest),
+    migrated_environment: false, removed_legacy_endpoints: replacedGuide, managed: manifest.entries.length };
 }
 
 function verifyBundle() {
@@ -412,8 +406,7 @@ function verifyBundle() {
 function expectedEntries() {
   return [...listFiles(assetSkill).map(relative => ({
     path: `.agents/skills/auto-coding-skill/${relative}`, sha256: sha256(path.join(assetSkill, relative)),
-  })), { path: "AGENTS.md", sha256: sha256(assetAgents) },
-  ...managedDocs.map(([source, target]) => ({ path: target, sha256: sha256(path.join(assetSkill, "data/templates", source)) }))];
+  })), { path: "AGENTS.md", sha256: sha256(assetAgents) }];
 }
 
 function legacyFiles(project, manifest) {
@@ -509,7 +502,7 @@ function status(project) {
   const assetsCurrent = currentErrors.length === 0;
   currentErrors.push(...legacy.map(file => `legacy workflow file requires review: ${file}`));
   const errors = [...integrityErrors, ...currentErrors];
-  const documents = Object.fromEntries(bootstrapDocs.map(([, target]) => [target, exists(path.join(root, target))]));
+  const documents = { [projectEntry]: exists(path.join(root, projectEntry)) };
   return { project: root, version: manifest?.skill_version || "", expected_version: pkg.version,
     integrity: integrityErrors.length === 0, assets_current: assetsCurrent, current: currentErrors.length === 0, ok: errors.length === 0,
     errors, legacy_files: legacy, unexpected_files: extra, documents };

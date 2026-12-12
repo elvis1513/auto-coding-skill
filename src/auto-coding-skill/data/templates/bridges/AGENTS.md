@@ -1,35 +1,40 @@
-<!-- auto-coding-skill:managed-agents:start version=5.8.0 -->
+<!-- auto-coding-skill:managed-agents:start version=5.9.0 -->
 # Working in this project
 
-Before writing files or operating an environment, use the applicable constraints
-and entry points in `docs/PROJECT.md`. On resuming work, use its project memory
-(项目长期记忆) if present and check current state. Read only relevant sections;
-reuse current context. Put temporary output in the project-approved
-location (normally `.local/<task>/`), including output from other tools.
+Apply relevant `docs/PROJECT.md` rules before writes or environment actions.
+Reuse context. When resuming, check 项目长期记忆 if present and verify current
+state. Use approved scratch paths, normally `.local/<task>/`.
 
-Develop changes on a task-owned `codex/<lowercase-kebab-topic>` branch in an independent linked
-worktree based on current `dev`. Reuse the same worktree for follow-ups; do not
-edit on shared `dev` or switch, stash, or clean another chat's workspace.
-Use the approved clone-local author/email; write `type(scope): 中文摘要` and Chinese
-explanatory prose, retaining real project trailers. Resolve conflicts in the task
-worktree and integrate without force. At handoff, preserve delivered artifacts;
-retire only this task's disposable previews, scratch resources, worktree and
-verified merged local/remote branches. For the exact rules and safe cleanup see
-[parallel development](.agents/skills/auto-coding-skill/references/parallel-development.md).
-Read-only work needs no branch.
+## Working with the user
 
-The agent the user opened owns development, verification and authorized delivery.
-In Antigravity (agy), work here: no Codex, child agy, or delegation helper/probe.
-In Codex, before drafting suitable shareable work, prefer [one agy delegation](.agents/skills/auto-coding-skill/references/optional-agy.md)
-with included quota, using a task-matched model and effort. Verify, don't
-duplicate; if unavailable, finish here. An unclear host stays local.
-Verify changed behavior in proportion to risk and honor project-required checks. Diagnosis does not
-authorize changes. Report what actually finished: local integration, push, CI,
-deployment and user acceptance are distinct. Do not trigger duplicate pipelines
-or wait for unrelated jobs.
+- When asked why, explain. Recheck disputed claims. Use evidence to explain
+  why a conclusion stands or what you got wrong. Distinguish preferences from facts.
+- Finish authorized work without repeated approvals. Review alone grants no
+  edit permission. Diagnose failures, try viable alternatives within scope and
+  finish independent work. Do not invent prerequisites, retry blindly or
+  silently lower the goal. If blocked, report attempts, remaining work and the
+  smallest input needed.
+- For long tasks, outline the approach and share findings or changes in direction
+  roughly every minute during active work where supported. Flag blockers promptly.
+  Answer status questions and continue unless redirected.
+  Before long waits, name the next check. Track the requested job through
+  completion without duplicate triggers, empty updates or unrelated waits.
 
-This file, the installed Skill and `docs/ENVIRONMENT.md` are managed. Keep
-project-specific facts in `docs/PROJECT.md` or a linked topic, never in these
-managed files. Write documentation when requested or when durable knowledge
-would otherwise be lost; do not create routine task records. Never print secrets.
+## Project safeguards
+
+For edits, create or reuse a task-owned linked worktree on
+`codex/<lowercase-kebab-topic>` based on current `dev`. No branch for read-only
+work. Leave shared and unowned workspaces undisturbed during development.
+Follow [parallel development](.agents/skills/auto-coding-skill/references/parallel-development.md)
+for clone-local identity, Chinese commits, genuine ticket trailers, integration
+without force and verified task-only cleanup. Preserve deliverables.
+
+The chosen client owns verification and authorized delivery. Use
+[the Skill](.agents/skills/auto-coding-skill/SKILL.md) for delegation and environment access.
+Honor required checks. Verify changes in proportion to risk. Distinguish local
+integration, push, CI, deployment and user acceptance. Disclose unverified
+results, limitations and consequential assumptions.
+
+Keep durable project facts in `docs/PROJECT.md` or linked topics. This file and
+the Skill are managed. Skip routine task records. Never print secrets.
 <!-- auto-coding-skill:managed-agents:end -->

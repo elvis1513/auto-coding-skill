@@ -1,45 +1,24 @@
 ---
 name: auto-coding-skill
-description: Use in opted-in projects for development and delivery in the current agent, optional Gemini assistance from Codex, or safe updates to managed guidance.
+description: Use for project changes, delivery, environment access, delegation or managed Skill upgrades in opted-in repositories.
 ---
 
 # Auto Coding Skill
 
-The repository's `AGENTS.md` is the shared entry point. If its instructions and
-the applicable project context are already in this chat, use them; revisit when
-the checkout, constraints, or task scope changes.
+Use the repository's `AGENTS.md` and only the relevant guidance below.
 
-Find project facts in the relevant section of `docs/PROJECT.md`. For an
-environment-dependent action, follow that project's link to its approved
-inventory. `docs/ENVIRONMENT.md` explains lookup and missing-source handling;
-it contains no endpoints. Never dump access records into tool or chat output.
-
-For branch names, repository identity, Chinese commits, integration or cleanup
-of task worktrees, visualizations, temporary outputs and refs, see
-[parallel development](references/parallel-development.md). For a Skill upgrade,
-preview with `autocoding init --dry-run`. If managed content has diverged,
-review and migrate project facts before explicitly replacing it with a private
-external backup. Existing project documents are never overwritten by init/sync.
-For an optional read-only comparison across projects, run `autocoding doctor
---fleet` from their parent or supply `--projects PATHS`. Only add `--remote`
-to request live Git checks. Neither diagnostic is a development gate.
-
-When changing a Jenkinsfile or its stage table, use the
-[Jenkins stage guide](references/jenkins-stages.md) to keep display changes
-separate from execution, dependencies and release gates.
-
-The agent the user opened owns development, verification and authorized delivery.
-Use the actual session, not the model name, installed executables, branch prefix
-or an inherited environment variable, to decide what to do:
-
-- **Antigravity (agy) directly:** work in this session with its selected model
-  and native tools. Do not invoke Codex, start another agy, or run the delegation
-  helper (even to probe). If quota blocks progress, report what remains here.
-- **Codex directly:** before drafting a shareable, independently checkable result
-  that saves meaningful work, prefer [one agy delegation](references/optional-agy.md)
-  when included quota permits. Select model and effort for the task; verify the
-  candidate instead of drafting it again. If unavailable or unsuccessful, finish
-  the remaining work in this Codex session.
-
-Other or unclear host: stay in the current session. Both direct hosts use the
-same project permissions, task branch, linked worktree and delivery checks.
+- **Environment actions** — Follow `docs/PROJECT.md` to the approved inventory.
+  If missing, inaccessible or inconsistent, continue independent work and
+  confirm the target before the dependent action. Never infer service URLs from Git aliases or other projects.
+  Obtain credentials separately. Keep access records out of tool output, logs, chat and delegation.
+- **Collaboration** — Use the actual session to identify the host. Direct Antigravity stays in
+  session without Codex, child agy or probes. In Codex, prefer [one agy delegation](references/optional-agy.md)
+  before drafting when the input is safe to share, included quota permits and
+  the result saves work and can be checked independently. Verify or finish
+  locally. Stay local on other or uncertain hosts.
+- **Git and cleanup** — Use [parallel development](references/parallel-development.md).
+- **Jenkinsfiles and stage tables** — Use the [stage guide](references/jenkins-stages.md).
+- **Skill upgrades** — Preview with `autocoding init --dry-run`. Review conflicts,
+  preserve project facts and require an explicit replacement with a private
+  external backup. Fleet diagnostics are optional. Use `autocoding doctor --fleet`
+  locally and add `--remote` only for requested live Git checks.

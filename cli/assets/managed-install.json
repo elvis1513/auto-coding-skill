@@ -1,42 +1,18 @@
 {
   "schema_version": 2,
-  "skill_version": "5.8.0",
+  "skill_version": "5.9.0",
   "asset_files": [
     {
       "path": "SKILL.md",
-      "sha256": "2d25c8ba421abc303c61ef928a168dd96296bf6ab87ec9b1f710e36ebc8b1915"
-    },
-    {
-      "path": "data/templates/ENVIRONMENT.md",
-      "sha256": "3b27be039f4f518865045cf6efc813e6c5534cb75e7120a3f9517236e1e45b9a"
+      "sha256": "f0355e5259f9bcb452212183b486f802d69bbc039af5088ebe6ad96beb831539"
     },
     {
       "path": "data/templates/PROJECT.md",
-      "sha256": "f43b779e7c9c33d968f09517f0fa33eaea0c21998affa85c8f1cc9dbcdb059de"
-    },
-    {
-      "path": "data/templates/architecture/.gitkeep",
-      "sha256": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b"
+      "sha256": "ff76d3a9df7ac513934294652b52a154e36ecec29db213ed29ddb0d3c8a38dc4"
     },
     {
       "path": "data/templates/bridges/AGENTS.md",
-      "sha256": "d16489d648800a11fe3100641b2d755e4cef704af24a1591999f8dfcfc503d99"
-    },
-    {
-      "path": "data/templates/deployment/.gitkeep",
-      "sha256": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b"
-    },
-    {
-      "path": "data/templates/design/.gitkeep",
-      "sha256": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b"
-    },
-    {
-      "path": "data/templates/interfaces/.gitkeep",
-      "sha256": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b"
-    },
-    {
-      "path": "data/templates/product/.gitkeep",
-      "sha256": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b"
+      "sha256": "798f06250cb5d2c63a62eb784ccccf2c0eab8d583f00352f403441d8e308d09c"
     },
     {
       "path": "references/jenkins-stages.md",

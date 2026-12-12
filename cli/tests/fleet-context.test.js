@@ -38,6 +38,37 @@ test("context checks only local entry and memory links; no document content or p
   assert.doesNotMatch(JSON.stringify(project), /private-name|linkedDoc|example\.invalid|README|notes\//);
 });
 
+test("topic and access indexes check relative links without claiming a current entry or memory", t => {
+  const { write, scan } = fixture(t);
+  write("docs/deployment/清单 1.md", "password: linkedDoc42!\n");
+  write("README.md", "Project\n");
+  for (const title of ["Topic and access index", "Runtime and topic index", "主题与访问索引", "专题与访问索引", "专题索引"]) {
+    write("docs/PROJECT.md", [
+      "# Project", "## " + title, "[清单](./deployment/清单%201.md#服务)", "### 入口",
+      "[根目录](../README.md?raw=1)", "[缺失](deployment/private-link.md)",
+      "[锚点](#入口)", "[外部](https://example.invalid)", "[外部](//example.invalid)",
+      "\x60[inline](example.md)\x60", "~~~md", "[ignored](example.md)", "~~~",
+      "  ## Archive", "[旧入口](archived.md)",
+    ].join("\n"));
+    const { project } = scan();
+    assert.deepEqual(project.links, { checked: 3, broken: 1, unsafe: 0 }, title);
+    assert.equal(project.current_entry, false);
+    assert.equal(project.long_term_memory, false);
+    assert.equal(project.credential_candidates, 0);
+    assert.doesNotMatch(JSON.stringify(project), /private-link|deployment|linkedDoc|清单|README/);
+  }
+});
+
+test("link checks preserve balanced parentheses in filenames and ignore escaped examples", t => {
+  const { write, scan } = fixture(t);
+  write("docs/guide(v2).md", "Guide\n");
+  write("docs/PROJECT.md", [
+    "## Current context", "[guide](guide(v2).md#check)", "[escaped](guide\\(v2\\).md)",
+    "\\[example](fake.md)", "[missing](missing(v2).md)",
+  ].join("\n"));
+  assert.deepEqual(scan().project.links, { checked: 3, broken: 1, unsafe: 0 });
+});
+
 test("literal assignments and credential columns are count-only; skip references and masks", t => {
   const { write, scan } = fixture(t);
   write("docs/PROJECT.md", [
@@ -71,13 +102,14 @@ test("local paths refuse escapes, malformed encoding and symlinks even in parent
   write("../outside/topic.md", "password: external42!\n");
   write("docs/PROJECT.md", [
     "## 当前开发入口", "[relative](../../outside/topic.md)", "[encoded](%2e%2e/%2e%2e/outside/topic.md)",
-    "[broken encoding](%ZZ)", "[directory link](alias/topic.md)", "[file link](file.md)",
+    "## Topic and access index", "[broken encoding](%ZZ)", "[directory link](alias/topic.md)", "[file link](file.md)",
+    "[escape](../../outside/topic.md)", "[git](../.git/config)", "[windows](..\\outside\\topic.md)",
   ].join("\n"));
   fs.symlinkSync("../../outside", path.join(root, "docs/alias"), "dir");
   fs.symlinkSync("../../outside/topic.md", path.join(root, "docs/file.md"));
   fs.symlinkSync("../outside/topic.md", path.join(root, "Jenkinsfile"));
   const result = scan();
-  assert.deepEqual(result.project.links, { checked: 5, broken: 0, unsafe: 5 });
+  assert.deepEqual(result.project.links, { checked: 8, broken: 0, unsafe: 8 });
   assert.deepEqual(result.ci.pipelines.Jenkinsfile, { state: "unsafe" });
   fs.renameSync(path.join(root, "docs"), path.join(root, "archived"));
   fs.symlinkSync("archived", path.join(root, "docs"), "dir");

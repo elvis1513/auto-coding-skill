@@ -40,7 +40,7 @@ function manifest(directory, change) {
   write(directory, manifestPath, JSON.stringify(value));
 }
 
-// Applies to the distributed lookup card, not to project-owned inventories.
+// Only the replacement pointer must be endpoint-free. Project inventories are private.
 function hasEndpoint(card) {
   const authority = /(?:[a-z][\w+.-]*:)?\/\/|[\w.-]+@[\w.-]+:|\b[a-z][\w.-]*:\d{2,5}\b/i;
   const host = /\b(?:[a-z0-9-]+\.)+[a-z]{2,}\b/gi;
@@ -61,39 +61,95 @@ function checkEnvironmentUpgrade() {
   }
   const card = "docs/ENVIRONMENT.md";
   const installedCard = skillPath + "/data/templates/ENVIRONMENT.md";
-  const template = read(root, "src/auto-coding-skill/data/templates/ENVIRONMENT.md");
-  assert.equal(hasEndpoint(template), false, "public environment template must not contain site endpoints");
-  for (const [profile, section] of [["alpha", "项目长期记忆"], ["bravo", "Operations"]]) {
-    const dest = project("env-upgrade-" + profile);
-    run(["init"], dest);
-    assert.ok(read(dest, card) === template, "packaged guide differs from the canonical template");
-    const cardLinks = [...template.matchAll(/\[[^\]]+\]\(([^ )#]+)(?:#[^ )]*)?\)/g)].map(match => match[1]);
-    assert.ok(cardLinks.some(link => path.posix.normalize(path.posix.join("docs", link)) === "docs/PROJECT.md"
-      && present(dest, path.posix.join("docs", link))), "installed guide must link to the project-owned entry");
-    const topic = "deployment/" + profile + ".md";
-    const owned = "# Project\r\n## " + section + "\r\n[服务清单](" + topic + ")\r\n";
-    const privateNote = profile + "-fixture-only\r\nAccess through the project-approved channel.\r\n";
+  const synthetic = "<!-- auto-coding-skill:managed-environment -->\n# Shared services\nhttp://192.0.2.9:8080\n";
+  const privateNote = "private-fixture-do-not-print\r\n";
+  const owned = "# Project\r\n## 项目长期记忆\r\n[服务清单](deployment/inventory.md)\r\n";
+  const topic = "docs/deployment/inventory.md";
+
+  // In full clones also exercise the authentic v5.6.0 release. Never ship it,
+  // fetch history or include its contents in test failures.
+  const digest = "480b0f1095138fff10e066e06ee29b306c6fcf7e3722a798767f9dbc09e72017";
+  const release = spawnSync("git", ["show", "v5.6.0:cli/assets/skill/data/templates/ENVIRONMENT.md"],
+    { cwd: root, env: { ...process.env, GIT_NO_LAZY_FETCH: "1" }, encoding: "utf8" });
+  if (release.status === 0) assert.ok(hash(release.stdout) === digest, "unexpected v5.6.0 asset digest");
+  const legacy = release.status === 0 ? release.stdout : synthetic;
+  const scenarios = ["modified", "unknown", "wrong-digest", "duplicate", "legacy-duplicate", "unowned",
+    "different-version", "missing", "symlink", "hardlink", "no-manifest"];
+  if (release.status === 0) scenarios.push("official");
+  else console.log("v5.6.0 release fixture unavailable in this checkout. Testing preservation with synthetic data.");
+  const projects = scenarios.map(name => {
+    const dest = project("env-" + name);
     write(dest, "docs/PROJECT.md", owned);
-    write(dest, "docs/" + topic, privateNote);
-    const legacy = "<!-- auto-coding-skill:managed-environment -->\n# Shared services\nhttp://192.0.2.9:8080\n";
-    for (const relative of [card, installedCard]) write(dest, relative, legacy);
-    manifest(dest, old => {
-      old.skill_version = "5.6.0";
-      for (const relative of [card, installedCard]) old.entries.find(entry => entry.path === relative).sha256 = hash(legacy);
-    });
-    const before = read(dest, manifestPath);
-    for (const dry of [true, false]) {
-      const output = run(["sync", "--projects", dest, ...(dry ? ["--dry-run"] : []), "--json"]);
-      assert.ok(!output.includes(privateNote.trim().split("\r\n")[0]) && !output.includes("192.0.2.9"));
-      for (const relative of [card, installedCard]) {
-        assert.ok(read(dest, relative) === (dry ? legacy : template), "unexpected managed guide after sync/preview");
-      }
-      assert.deepEqual(fs.readFileSync(path.join(dest, "docs/PROJECT.md")), Buffer.from(owned));
-      assert.deepEqual(fs.readFileSync(path.join(dest, "docs", topic)), Buffer.from(privateNote));
-      if (dry) assert.equal(read(dest, manifestPath), before);
+    write(dest, topic, privateNote);
+    write(dest, "docs/design/.gitkeep", "existing placeholder\n");
+    const record = { path: card, sha256: digest, ownership: "managed" };
+    const old = { schema_version: 3, skill_version: "5.6.0", entries: [record],
+      managed_documents: [card], legacy_entries: [] };
+    if (name === "different-version") old.skill_version = "5.8.0";
+    if (name === "duplicate") old.entries.push(record);
+    if (name === "legacy-duplicate") old.legacy_entries.push(record);
+    if (name === "unowned") delete record.ownership;
+    if (name === "unknown" || name === "wrong-digest") record.sha256 = hash(privateNote);
+    if (["symlink", "hardlink"].includes(name)) {
+      write(dest, "owner-file", legacy);
+      const link = name === "symlink" ? fs.symlinkSync : fs.linkSync;
+      link(path.join(dest, "owner-file"), path.join(dest, card));
+    } else if (name !== "missing") {
+      // Equal-length edits must fail the digest check too.
+      const modified = privateNote.padEnd(Buffer.byteLength(legacy), " ");
+      write(dest, card, name === "modified" ? modified : name === "unknown" ? privateNote : legacy);
     }
-    assert.equal(status(dest).current, true);
+    if (name !== "no-manifest") {
+      write(dest, installedCard, legacy);
+      old.entries.push({ ...record, path: installedCard, ownership: "managed", sha256: hash(legacy) });
+      write(dest, manifestPath, JSON.stringify(old));
+    }
+    return { name, dest, before: present(dest, card) ? read(dest, card) : null };
+  });
+  const sync = ["sync", "--projects", projects.map(p => p.dest).join(","), "--json"];
+  const invoke = extra => {
+    const output = run([...sync, ...extra]);
+    assert.ok(!/private-fixture|https?:\/\/|(?:\d{1,3}\.){3}\d{1,3}/.test(output));
+    return JSON.parse(output).results;
+  };
+  const preview = invoke(["--dry-run"]);
+  const plain = run(["sync", "--projects", sync[2], "--dry-run"]);
+  assert.ok(plain.includes("Review any outdated settings privately") && !plain.includes("private-fixture"));
+  if (release.status === 0) assert.ok(plain.includes("remove-legacy-endpoints"));
+  for (const [index, { name, dest, before }] of projects.entries()) {
+    const plan = preview[index];
+    assert.deepEqual(plan.conflicts, []);
+    assert.deepEqual(plan.changes.filter(c => c.path === card),
+      name === "official" ? [{ path: card, action: "remove-legacy-endpoints" }] : []);
+    if (!["official", "missing"].includes(name)) assert.ok(plan.warnings.some(w => w.includes(card)));
+    assert.ok((present(dest, card) ? read(dest, card) : null) === before, "project card changed unexpectedly");
+    assert.equal(present(dest, installedCard), name !== "no-manifest");
+    assert.equal(present(dest, manifestPath), name !== "no-manifest");
   }
+  const applied = invoke([]);
+  for (const [index, { name, dest, before }] of projects.entries()) {
+    assert.equal(applied[index].migrated_environment, false);
+    assert.equal(applied[index].removed_legacy_endpoints, name === "official");
+    if (name === "official") {
+      const pointer = read(dest, card);
+      assert.ok(!hasEndpoint(pointer) && pointer.includes("[PROJECT.md](PROJECT.md)"));
+    } else {
+      assert.ok((present(dest, card) ? read(dest, card) : null) === before, "project card changed unexpectedly");
+    }
+    if (name === "symlink") assert.ok(fs.lstatSync(path.join(dest, card)).isSymbolicLink());
+    if (["symlink", "hardlink"].includes(name)) assert.ok(read(dest, "owner-file") === legacy);
+    assert.equal(read(dest, "docs/PROJECT.md"), owned);
+    assert.equal(read(dest, topic), privateNote);
+    assert.equal(read(dest, "docs/design/.gitkeep"), "existing placeholder\n");
+    assert.ok(!present(dest, installedCard));
+    const current = JSON.parse(read(dest, manifestPath));
+    assert.ok(!current.entries.some(e => e.path === card));
+    assert.deepEqual(current.managed_documents, []);
+    assert.deepEqual(current.project_documents, ["docs/PROJECT.md"]);
+  }
+  const reports = JSON.parse(run(["doctor", ...sync.slice(1)])).results;
+  assert.ok(reports.every(r => r.ok));
+  assert.ok(invoke(["--dry-run"]).every(p => p.state === "current" && !p.changes.length && !p.warnings.length));
 }
 
 // The pipeline reference is managed; existing pipelines and views are never scaffolding.
@@ -145,21 +201,27 @@ try {
   checkEnvironmentUpgrade();
   checkJenkinsOwnership();
   const a = project("current");
-  run(["init"], a);
+  const fresh = JSON.parse(run(["init", "--dry-run", "--json"], a));
+  assert.deepEqual(fresh.results[0].changes.filter(c => c.path.startsWith("docs/")),
+    [{ path: "docs/PROJECT.md", action: "create" }]);
+  assert.deepEqual(fs.readdirSync(a), []);
+  assert.deepEqual(JSON.parse(run(["init", "--json"], a)).created, ["docs/PROJECT.md"]);
   for (const relative of [
     `${skillPath}/SKILL.md`, `${skillPath}/scripts/agy.py`, `${skillPath}/references/optional-agy.md`,
-    "AGENTS.md", "docs/ENVIRONMENT.md", "docs/PROJECT.md",
-    "docs/architecture/.gitkeep", "docs/design/.gitkeep", "docs/interfaces/.gitkeep",
-    "docs/deployment/.gitkeep", "docs/product/.gitkeep",
+    "AGENTS.md", "docs/PROJECT.md",
   ]) assert.ok(present(a, relative), `missing ${relative}`);
+  assert.deepEqual(fs.readdirSync(path.join(a, "docs")), ["PROJECT.md"]);
+  assert.ok(!present(a, `${skillPath}/data/templates/ENVIRONMENT.md`));
   assert.ok(!present(a, "docs/tools/autopipeline/ap.py"));
   assert.ok(!present(a, `${skillPath}/scripts/ap.py`));
   assert.ok(!present(a, ".agents/agents"), "must not install fixed agent profiles");
   assert.deepEqual([status(a).integrity, status(a).current, status(a).version], [true, true, version]);
-  fs.unlinkSync(path.join(a, "docs/design/.gitkeep"));
-  fs.rmdirSync(path.join(a, "docs/design"));
+  fs.unlinkSync(path.join(a, "docs/PROJECT.md"));
+  const restore = JSON.parse(run(["init", "--dry-run", "--json"], a));
+  assert.deepEqual(restore.results[0].changes, [{ path: "docs/PROJECT.md", action: "create" }]);
+  assert.ok(!present(a, "docs/PROJECT.md"));
   run(["init"], a);
-  assert.ok(!present(a, "docs/design"), "upgrades must not recreate retired project-owned scaffolding");
+  assert.deepEqual(fs.readdirSync(path.join(a, "docs")), ["PROJECT.md"]);
 
   // Doctor distinguishes informational project overlays from managed integrity.
   // A primary checkout or a clone that never opted in is not a failed install.
@@ -192,19 +254,19 @@ try {
   const projectText = "# Project\n\n## Migrated access configuration\n```yaml\naccess:\n  password: synthetic-value\n```\n\nProject-owned text.\n";
   write(a, "docs/PROJECT.md", projectText);
   write(a, "docs/design/custom.md", "durable design\n");
-  write(a, "docs/ENVIRONMENT.md", "changed managed text\n");
+  write(a, "AGENTS.md", "changed managed text\n");
   assert.equal(status(a, 1).integrity, false);
   const beforeBlocked = read(a, manifestPath);
   const blocked = JSON.parse(run(["init", "--json"], a, 1));
-  assert.deepEqual(blocked.results[0].conflicts.map(entry => entry.path), ["docs/ENVIRONMENT.md"]);
-  assert.equal(read(a, "docs/ENVIRONMENT.md"), "changed managed text\n");
+  assert.deepEqual(blocked.results[0].conflicts.map(entry => entry.path), ["AGENTS.md"]);
+  assert.equal(read(a, "AGENTS.md"), "changed managed text\n");
   assert.equal(read(a, manifestPath), beforeBlocked, "blocked replacement must not alter the manifest");
   const replaced = JSON.parse(run(["init", "--replace-managed", "--backup-dir", path.join(tmp, "backups"), "--json"], a));
   const backup = JSON.parse(read(replaced.backup, "backup.json"));
   assert.equal(read(replaced.backup, backup.files[0].backup_path), "changed managed text\n");
   assert.equal(fs.statSync(replaced.backup).mode & 0o777, 0o700);
   assert.equal(fs.statSync(path.join(replaced.backup, backup.files[0].backup_path)).mode & 0o777, 0o600);
-  assert.notEqual(read(a, "docs/ENVIRONMENT.md"), "changed managed text\n");
+  assert.notEqual(read(a, "AGENTS.md"), "changed managed text\n");
   assert.equal(read(a, "docs/PROJECT.md"), projectText);
   assert.equal(read(a, "docs/design/custom.md"), "durable design\n");
 
@@ -262,7 +324,7 @@ try {
   for (const [relative, content] of Object.entries(custom)) write(guarded, relative, content);
   const previewText = run(["init", "--dry-run", "--json"], guarded, 1);
   assert.ok(!previewText.includes("private-fixture-password"), "previews must not expose file contents");
-  assert.equal(JSON.parse(previewText).results[0].conflicts.length, 4);
+  assert.equal(JSON.parse(previewText).results[0].conflicts.length, 3);
   run(["init", "--replace-managed"], guarded, 1);
   run(["init", "--backup-dir", path.join(tmp, "backups")], guarded, 1);
   run(["init", "--replace-managed", "--backup-dir", path.join(guarded, ".local/backup")], guarded, 1);
@@ -280,8 +342,10 @@ try {
   assert.ok(!fs.existsSync(noWriteBackup));
   const done = JSON.parse(run(["sync", "--projects", `${batchFirst},${guarded}`, "--replace-managed", "--backup-dir", path.join(tmp, "backups"), "--json"]));
   const protectedFiles = JSON.parse(read(done.results[1].backup, "backup.json"));
-  assert.equal(protectedFiles.files.length, 4);
+  assert.equal(protectedFiles.files.length, 3);
   for (const entry of protectedFiles.files) assert.equal(read(done.results[1].backup, entry.backup_path), custom[entry.path]);
+  assert.ok(!protectedFiles.files.some(f => f.path === "docs/ENVIRONMENT.md"));
+  assert.equal(read(guarded, "docs/ENVIRONMENT.md"), custom["docs/ENVIRONMENT.md"]);
   assert.equal(read(guarded, "docs/PROJECT.md"), ownedProject);
   assert.equal(status(guarded).ok, true);
   assert.equal(status(batchFirst).ok, true);
@@ -302,7 +366,7 @@ try {
   run(["init", "--replace-managed", "--backup-dir", path.join(tmp, "backups")], nestedLink, 1);
   assert.ok(fs.lstatSync(path.join(nestedLink, skillPath, "external")).isSymbolicLink());
 
-  // Exact legacy files retire, with policy archived; legacy context migrates intact.
+  // Retire exact legacy files and archive the policy. Never copy private context into PROJECT.md.
   const b = project("legacy");
   const legacyText = "# Environment\n\nLegacy runtime detail.\n\n## Migrated access configuration\n```yaml\naccess:\n  password: synthetic-value\n```\n";
   write(b, "docs/ENVIRONMENT.md", legacyText);
@@ -316,9 +380,14 @@ try {
     schema_version: 1, skill_version: "4.3.7",
     entries: Object.entries(oldFiles).map(([relative, text]) => ({ path: relative, sha256: hash(text) })),
   }));
-  run(["sync", "--projects", `${a},${b}`]);
+  const oldPreview = JSON.parse(run(["sync", "--projects", `${a},${b}`, "--dry-run", "--json"]));
+  assert.ok(oldPreview.results[1].warnings.some(w => w.includes("docs/ENVIRONMENT.md")));
+  assert.ok(!present(b, "docs/PROJECT.md"));
+  const oldResult = run(["sync", "--projects", `${a},${b}`, "--json"]);
+  assert.ok(!oldResult.includes("synthetic-value"));
   assert.equal(read(a, "docs/PROJECT.md"), projectText);
-  assert.ok(read(b, "docs/PROJECT.md").includes(legacyText), "migration must preserve all original context");
+  assert.equal(read(b, "docs/ENVIRONMENT.md"), legacyText);
+  assert.equal(read(b, "docs/PROJECT.md"), read(root, "src/auto-coding-skill/data/templates/PROJECT.md"));
   for (const relative of Object.keys(oldFiles)) assert.ok(!present(b, relative));
   assert.equal(read(b, ".agents/archive/auto-coding-skill/4.3.7/docs/ENGINEERING.md"), oldFiles["docs/ENGINEERING.md"]);
   assert.equal(status(b).ok, true);
